@@ -221,14 +221,23 @@ const addGroup = controllerWrapper(async (req, res) => {
     return res.status(400).json({ error: 'Invalid group name.' });
   }
 
+  const name = groupName.trim();
+
   // Check if the group already exists
-  const existingGroup = await verifyGroupExists(groupName);
+  const existingGroup = await verifyGroupExists(name);
   if (existingGroup) {
     return res.status(409).json({ error: 'Group already exists.' });
   }
 
-  // Add the new group to the database
-  await addNewGroup(groupName.trim());
+  // Add the new group; a concurrent create surfaces as Firestore ALREADY_EXISTS (6)
+  try {
+    await addNewGroup(name);
+  } catch (err) {
+    if (err?.code === 6) {
+      return res.status(409).json({ error: 'Group already exists.' });
+    }
+    throw err;
+  }
 
   res.status(201).json({ message: 'Group added successfully.' });
 }, 'addGroup');

@@ -565,9 +565,7 @@ async function findEntriesByName(name, year = thisYear) {
 }
 
 async function addNewGroup(groupName) {
-  const maxId = await viewRepository.getMaxGroupId();
-  const newId = (maxId || 0) + 1;
-  await viewRepository.addGroup(newId, groupName);
+  await viewRepository.createGroup(groupName);
 }
 
 function setRepositories(

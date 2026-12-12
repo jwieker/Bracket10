@@ -32,7 +32,7 @@ Two paths:
 
 ### Prerequisites (both paths)
 
-- **Node.js v20.6+** (`node --version`). v20.6 is the minimum because the app uses Node's native `--env-file-if-exists` flag. The Dockerfile pins 24.16.
+- **Node.js v20.6+** (`node --version`). v20.6 is the minimum because the app uses Node's native `--env-file-if-exists` flag. The Dockerfile pins 24.22.
 - **Git**.
 - A terminal you're comfortable in.
 

@@ -81,6 +81,27 @@ function expectRoute(
   }
 }
 
+// Derived from the router rather than a hardcoded list, so a newly added route
+// without the admin guard (or CSRF on a write) fails here. The floor stops an
+// emptied router from passing vacuously; `exempt` names deliberate exceptions.
+function expectEveryRouteAdminGuarded(routes, { floor, exempt = [] }) {
+  const keys = Object.keys(routes);
+  expect(keys.length).toBeGreaterThanOrEqual(floor);
+  for (const key of keys) {
+    if (exempt.includes(key)) continue;
+    const { handlers } = routes[key];
+    expect(handlers[0], `${key} must start with requireSiteAdmin`).toBe(
+      requireSiteAdmin,
+    );
+    if (!key.startsWith('GET ')) {
+      expect(
+        handlers.indexOf(verifyCsrf),
+        `${key} must include verifyCsrf after requireSiteAdmin`,
+      ).toBeGreaterThan(0);
+    }
+  }
+}
+
 describe('Route registration', () => {
   describe('adminRoutes', () => {
     const r = indexRouter(adminRoutes);
@@ -113,10 +134,11 @@ describe('Route registration', () => {
       });
     });
 
-    test('admin logout is POST and destroys session inline (no admin guard)', () => {
+    test('admin logout is POST, CSRF-guarded, and deliberately has no admin guard (a stale session can still log out)', () => {
       expectRoute(r, 'POST /admin/logout', {
-        handlerCount: 1,
+        handlerCount: 2,
         protectedByAdmin: false,
+        csrfGuarded: true,
       });
     });
 
@@ -124,6 +146,13 @@ describe('Route registration', () => {
       expectRoute(r, 'POST /admin/cloud/deploy', {
         handlerCount: 3,
         protectedByAdmin: true,
+      });
+    });
+
+    test('every registered admin route is admin-guarded; writes carry verifyCsrf after it', () => {
+      expectEveryRouteAdminGuarded(r, {
+        floor: 9,
+        exempt: ['POST /admin/logout'],
       });
     });
   });
@@ -153,6 +182,10 @@ describe('Route registration', () => {
         protectedByAdmin: true,
       });
     });
+
+    test('every registered conference route is admin-guarded; writes carry verifyCsrf after it', () => {
+      expectEveryRouteAdminGuarded(r, { floor: 5 });
+    });
   });
 
   describe('gameRoutes', () => {
@@ -175,6 +208,10 @@ describe('Route registration', () => {
         handlerCount: 3,
         protectedByAdmin: true,
       });
+    });
+
+    test('every registered game route is admin-guarded; writes carry verifyCsrf after it', () => {
+      expectEveryRouteAdminGuarded(r, { floor: 4 });
     });
   });
 
@@ -283,23 +320,8 @@ describe('Route registration', () => {
       expect(plan[3]).not.toBe(create[3]);
     });
 
-    // Derived from the router rather than a hardcoded list, so a newly added
-    // tourney route without the admin guard (or CSRF on a write) fails here.
     test('every registered tourney route is admin-guarded; writes carry verifyCsrf after it', () => {
-      const keys = Object.keys(r);
-      expect(keys.length).toBeGreaterThanOrEqual(12);
-      for (const key of keys) {
-        const { handlers } = r[key];
-        expect(handlers[0], `${key} must start with requireSiteAdmin`).toBe(
-          requireSiteAdmin,
-        );
-        if (!key.startsWith('GET ')) {
-          expect(
-            handlers.indexOf(verifyCsrf),
-            `${key} must include verifyCsrf after requireSiteAdmin`,
-          ).toBeGreaterThan(0);
-        }
-      }
+      expectEveryRouteAdminGuarded(r, { floor: 12 });
     });
   });
 

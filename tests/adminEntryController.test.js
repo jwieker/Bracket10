@@ -727,6 +727,51 @@ describe('addGroup', () => {
     expect(addNewGroup).toHaveBeenCalledWith('NewGroup');
     expect(res.status).toHaveBeenCalledWith(201);
   });
+
+  test('trims a padded duplicate name before the existence check', async () => {
+    verifyGroupExists.mockResolvedValue('Existing');
+    addNewGroup.mockClear();
+    const req = {
+      body: { groupName: '  Existing  ' },
+      method: 'POST',
+      url: '/addGroup',
+    };
+    const res = mockRes();
+    await addGroup(req, res);
+    expect(verifyGroupExists).toHaveBeenCalledWith('Existing');
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(addNewGroup).not.toHaveBeenCalled();
+  });
+
+  test('passes the trimmed name to addNewGroup and returns 201', async () => {
+    verifyGroupExists.mockResolvedValue(null);
+    addNewGroup.mockResolvedValue();
+    const req = {
+      body: { groupName: '  Padded  ' },
+      method: 'POST',
+      url: '/addGroup',
+    };
+    const res = mockRes();
+    await addGroup(req, res);
+    expect(verifyGroupExists).toHaveBeenCalledWith('Padded');
+    expect(addNewGroup).toHaveBeenCalledWith('Padded');
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
+
+  test('returns 409 when addNewGroup rejects with ALREADY_EXISTS', async () => {
+    verifyGroupExists.mockResolvedValue(null);
+    addNewGroup.mockRejectedValue(
+      Object.assign(new Error('exists'), { code: 6 }),
+    );
+    const req = {
+      body: { groupName: 'Raced' },
+      method: 'POST',
+      url: '/addGroup',
+    };
+    const res = mockRes();
+    await addGroup(req, res);
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
 });
 
 // ---------------------------------------------------------------------------

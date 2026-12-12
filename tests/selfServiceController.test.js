@@ -227,6 +227,28 @@ describe('myEntryVerify', () => {
     expect(gameRepository.getEntryById).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['non-numeric year', { year: 'abc', email: 'a@b.com' }],
+    ['zero year', { year: '0', email: 'a@b.com' }],
+    ['array year (repeated key)', { year: ['2024', '2025'], email: 'a@b.com' }],
+    ['array email (repeated key)', { year: '2024', email: ['a@b.com', 'x'] }],
+  ])(
+    'returns 400 for %s without reserving a verify attempt (#862)',
+    async (_label, fields) => {
+      const req = {
+        body: { entryId: '1', ...fields },
+        session: {},
+        method: 'POST',
+        url: '/my-entry/verify',
+      };
+      const res = mockRes();
+      await myEntryVerify(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(reserveVerificationAttempt).not.toHaveBeenCalled();
+      expect(gameRepository.getEntryById).not.toHaveBeenCalled();
+    },
+  );
+
   test('redirects with error=invalid when email does not match', async () => {
     gameRepository.getEntryById.mockResolvedValue({
       id: '1',
@@ -267,6 +289,54 @@ describe('myEntryVerify', () => {
       expect.stringContaining('error=invalid'),
     );
     expect(session.regenerate).not.toHaveBeenCalled();
+  });
+
+  test('a whitespace-only email against an entry with a stored email redirects with error=invalid', async () => {
+    gameRepository.getEntryById.mockResolvedValue({
+      id: '1',
+      email: 'real@b.com',
+    });
+    const session = {
+      regenerate: vi.fn((cb) => cb(null)),
+      save: vi.fn((cb) => cb(null)),
+    };
+    const req = {
+      body: { entryId: '1', year: '2024', email: '   ' },
+      session,
+      method: 'POST',
+      url: '/my-entry/verify',
+    };
+    const res = mockRes();
+    await myEntryVerify(req, res);
+    expect(res.redirect).toHaveBeenCalledWith(
+      expect.stringContaining('error=invalid'),
+    );
+    expect(session.regenerate).not.toHaveBeenCalled();
+    expect(session.verifiedEntries).toBeUndefined();
+  });
+
+  test('a soft-deleted entry with the correct email sets no verifiedEntries key (#310)', async () => {
+    gameRepository.getEntryById.mockResolvedValue({
+      id: '1',
+      email: 'real@b.com',
+      deletedAt: '2024-03-01T00:00:00.000Z',
+    });
+    const session = {
+      regenerate: vi.fn((cb) => cb(null)),
+      save: vi.fn((cb) => cb(null)),
+    };
+    const req = {
+      body: { entryId: '1', year: '2024', email: 'real@b.com' },
+      session,
+      method: 'POST',
+      url: '/my-entry/verify',
+    };
+    const res = mockRes();
+    await myEntryVerify(req, res);
+    expect(session.verifiedEntries).toBeUndefined();
+    expect(res.redirect).not.toHaveBeenCalledWith(
+      expect.stringContaining('/my-entry/edit'),
+    );
   });
 
   test('not-found and email-mismatch produce an identical response (no existence oracle — #166)', async () => {

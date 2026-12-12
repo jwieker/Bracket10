@@ -1,6 +1,6 @@
 ---
 tags: [tournament, espn, setup, cloud-scheduler]
-updated: 2026-05-06
+updated: 2026-11-03
 ---
 
 # ESPN Setup: New Year Activation & Historical Import
@@ -43,7 +43,9 @@ Look up `sID` values in the Firestore `school` collection.
 
 ### Step 3 — Update `currentYear` in `src/config/app.js`
 
-Change the year to match the new tournament.
+Change the year to match the new tournament. This literal (`tournament.currentYear`, exported as `thisYear`) is the web app's year. It is fixed at startup, and the admin year selector only changes the `?year=` in the URL, so rolling over is a code edit plus a deploy (Step 4).
+
+The poll job takes its year from a separate `POLL_YEAR` env var (Step 4c). The two must match: if they differ, the job records games into a year the web app never shows, and both look healthy on their own.
 
 ### Step 4 — Deploy
 
@@ -55,7 +57,7 @@ Wait for Cloud Run deployment to complete before setting up the scheduler.
 
 ### Step 4b — Rebuild and redeploy the job image (when code changes)
 
-If `pollService.js`, `espnService.js`, `espnTeamMap.json`, or `POLL_YEAR` need updating:
+If `pollService.js`, `espnService.js`, or `espnTeamMap.json` need updating (a `POLL_YEAR` change is Step 4c and needs no rebuild):
 
 ```bash
 # Build and push using the existing config (targets us-central1 Artifact Registry)
@@ -68,6 +70,16 @@ gcloud run jobs update espn-poll \
 ```
 
 The build uses `Dockerfile.poll`, which runs esbuild to bundle the entire poll job (all `src/` imports + `node_modules`) into a single `dist/poll.mjs`. The final image contains only that file — no `node_modules` directory. See `docs/features/espn-polling.md` → "Cloud Run Job Artifact" for details.
+
+### Step 4c — Point the job at the new year
+
+`POLL_YEAR` is an env var on the Cloud Run Job, read each time the job runs, so changing it needs no image rebuild. Set it in the same window as the Step 4 deploy so the job and the web app never disagree:
+
+```bash
+gcloud run jobs update espn-poll --region us-central1 --update-env-vars POLL_YEAR=YYYY
+```
+
+After the next run, the `ESPN poll job starting` log line shows the year it used; confirm it equals `currentYear`.
 
 ### Step 5 — Test the job manually
 

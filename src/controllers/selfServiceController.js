@@ -66,6 +66,14 @@ const myEntryVerify = controllerWrapper(async (req, res) => {
     throw new ValidationError('Entry ID, year, and email are required.');
   }
   validateEntryId(entryId);
+  // Reject malformed input before reserving an attempt, so junk POSTs can't
+  // burn the entry owner's verify budget. Arrays (repeated keys) fail here too.
+  if (typeof year !== 'string' || !/^[1-9]\d*$/.test(year)) {
+    throw new ValidationError('Invalid year.', 'year');
+  }
+  if (typeof email !== 'string') {
+    throw new ValidationError('Invalid email.', 'email');
+  }
 
   const blocked = await reserveVerificationAttempt({
     key: `verify:${entryId}`,
