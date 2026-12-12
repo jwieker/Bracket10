@@ -23,6 +23,7 @@
                 </li>
                 <li class="nav-item">
                     <form action="/admin/logout" method="POST" class="d-inline">
+                        <input type="hidden" name="_csrf" value="<%= locals.csrfToken || '' %>">
                         <button type="submit" class="nav-link btn btn-sm btn-outline-danger px-2">Logout</button>
                     </form>
                 </li>

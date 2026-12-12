@@ -621,6 +621,82 @@ describe('TourneyService', () => {
           2027,
         );
       });
+
+      describe('ordering when entries tie on highestPlace', () => {
+        // With no games left, an entry holding every pick another entry holds
+        // cannot beat it, so identical picks tie at highestPlace 1 and only the
+        // name can order them. A weaker entry sits behind both at place 3.
+        const entry = (id, teamName, picks) => ({
+          id,
+          year: 2024,
+          teamName,
+          picks,
+          group: ['Family'],
+          totalPoints: 0,
+          person: `Tester ${id}`,
+          possPoints: 0,
+        });
+
+        beforeEach(() => {
+          mockGameRepository.getActiveAndFutureGames.mockResolvedValue([]);
+          mockGameRepository.getTournamentTeams.mockResolvedValue([
+            { sID: 1, name: 'UConn', points: 10, gameStatus: ['W', 'W'] },
+            { sID: 20, name: 'Northwestern', points: 5, gameStatus: ['W'] },
+            { sID: 322, name: 'Stetson', points: 0, gameStatus: ['L'] },
+          ]);
+        });
+
+        test('sorts tied entries alphabetically by name', async () => {
+          // Zoe is first in the input, so only the comparator can put Adam first.
+          mockGameRepository.getEntriesForGroup.mockResolvedValue([
+            entry('1', 'Zoe', [1, 20]),
+            entry('2', 'Adam', [1, 20]),
+          ]);
+
+          const result = await possibleRanking(2024, 'Family');
+
+          expect(result.map((e) => e.highestPlace)).toEqual([1, 1]);
+          expect(result.map((e) => e.name)).toEqual(['Adam', 'Zoe']);
+        });
+
+        test('orders by highestPlace first, then by name within a tie', async () => {
+          // Aaron sorts first alphabetically but trails on place, and Zoe
+          // precedes Adam in the input: a name-only sort or a place-only
+          // (stable) sort would each produce a different order than this one.
+          mockGameRepository.getEntriesForGroup.mockResolvedValue([
+            entry('1', 'Aaron', [322]),
+            entry('2', 'Zoe', [1, 20]),
+            entry('3', 'Adam', [1, 20]),
+          ]);
+
+          const result = await possibleRanking(2024, 'Family');
+
+          expect(result.map((e) => e.highestPlace)).toEqual([1, 1, 3]);
+          expect(result.map((e) => e.name)).toEqual(['Adam', 'Zoe', 'Aaron']);
+        });
+
+        // Without a fallback, localeCompare on an undefined name threw only when
+        // the nameless entry came second in the input, so the result depended
+        // on input order. Both orders must give the same, non-throwing result.
+        test.each([
+          ['nameless entry second in the input', ['Adam', undefined]],
+          ['nameless entry first in the input', [undefined, 'Adam']],
+        ])(
+          'sorts a nameless tied entry first without throwing (%s)',
+          async (_label, names) => {
+            mockGameRepository.getEntriesForGroup.mockResolvedValue(
+              names.map((teamName, i) =>
+                entry(String(i + 1), teamName, [1, 20]),
+              ),
+            );
+
+            const result = await possibleRanking(2024, 'Family');
+
+            expect(result.map((e) => e.highestPlace)).toEqual([1, 1]);
+            expect(result.map((e) => e.name)).toEqual([undefined, 'Adam']);
+          },
+        );
+      });
     });
   });
 

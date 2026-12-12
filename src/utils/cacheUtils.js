@@ -129,10 +129,15 @@ export const clearAllCache = () => {
   return cache.flushAll();
 };
 
+// entriesByEmail_<email>_<year> embeds a participant's address; response
+// headers get captured by proxies and HAR files, so mask it (#835).
+const redactKey = (k) =>
+  k.replace(/^(entriesByEmail_).*(_[^_]+)$/, '$1[redacted]$2');
+
 export const cacheDebugMiddleware = (req, res, next) => {
   if (req.session?.siteAdmin && process.env.NODE_ENV !== 'production') {
     const keys = cache.keys();
-    res.setHeader('X-Cache-Active-Keys', keys.join(', '));
+    res.setHeader('X-Cache-Active-Keys', keys.map(redactKey).join(', '));
     res.setHeader('X-Cache-Hits', cache.getStats().hits);
     res.setHeader('X-Cache-Misses', cache.getStats().misses);
 
@@ -140,7 +145,7 @@ export const cacheDebugMiddleware = (req, res, next) => {
       const ttl = cache.getTtl(k);
       if (ttl) {
         const expiresInSecs = Math.round((ttl - Date.now()) / 1000);
-        const safeKey = k.replace(/[^a-zA-Z0-9-]/g, '_');
+        const safeKey = redactKey(k).replace(/[^a-zA-Z0-9-]/g, '_');
         res.setHeader(`X-Cache-Expires-${safeKey}`, `${expiresInSecs}s`);
       }
     });

@@ -19,6 +19,25 @@ function isExcludedOnlyGroup(groups) {
 }
 export const _isExcludedOnlyGroupForTests = isExcludedOnlyGroup;
 
+// Applies a series of [addSID, removeSID] swaps to an array of picks.
+// Returns an object containing the new picks array and a boolean flag
+// indicating if any swaps were actually applied.
+function applySwapsToPicks(picks, swaps) {
+  let currentPicks = [...(picks || [])];
+  let hasChanged = false;
+  for (const [addSID, removeSID] of swaps) {
+    if (!removeSID) continue;
+    if (currentPicks.includes(removeSID)) {
+      currentPicks = currentPicks.map((pick) =>
+        pick === removeSID ? addSID : pick,
+      );
+      hasChanged = true;
+    }
+  }
+  return { hasChanged, newPicks: currentPicks };
+}
+export const _applySwapsToPicksForTests = applySwapsToPicks;
+
 // Soft-deleted entries (see EntryRepository.deleteEntry) carry a `deletedAt`
 // timestamp instead of being removed from Firestore. Every user-facing read
 // filters them out with this helper so a deleted entry disappears from
@@ -714,19 +733,12 @@ export class EntryRepository {
           const docs = await transaction.getAll(...refs);
           for (const doc of docs) {
             if (!doc.exists) continue;
-            let currentPicks = [...(doc.data().picks || [])];
-            let hasChanged = false;
-            for (const [addSID, removeSID] of swaps) {
-              if (!removeSID) continue;
-              if (currentPicks.includes(removeSID)) {
-                currentPicks = currentPicks.map((pick) =>
-                  pick === removeSID ? addSID : pick,
-                );
-                hasChanged = true;
-              }
-            }
+            const { hasChanged, newPicks } = applySwapsToPicks(
+              doc.data().picks,
+              swaps,
+            );
             if (!hasChanged) continue;
-            transaction.update(doc.ref, { picks: currentPicks.map(Number) });
+            transaction.update(doc.ref, { picks: newPicks.map(Number) });
           }
         });
       }
@@ -888,6 +900,29 @@ export class ViewRepository {
     await db.collection('groups').doc(groupName).set({ id, name: groupName });
     cacheDel('allGroups');
     cacheDel(`groupByName_${groupName.toLowerCase()}`);
+  }
+
+  /**
+   * Creates a group with the next numeric id in one transaction (#837). The
+   * separate getMaxGroupId + addGroup pair let two concurrent creates read the
+   * same max and share an id, and `.set()` silently rewrote an existing group
+   * of the same name. `create()` fails loudly on an existing doc instead, and
+   * the transaction retries if another create commits first.
+   */
+  async createGroup(groupName) {
+    Logger.debug('DB CALL: H.ViewRepository.createGroup');
+    const ref = db.collection('groups').doc(groupName);
+    const id = await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(
+        db.collection('groups').orderBy('id', 'desc').limit(1),
+      );
+      const newId = (snapshot.empty ? 0 : snapshot.docs[0].data().id || 0) + 1;
+      transaction.create(ref, { id: newId, name: groupName });
+      return newId;
+    });
+    cacheDel('allGroups');
+    cacheDel(`groupByName_${groupName.toLowerCase()}`);
+    return id;
   }
 
   async getAllGroups() {

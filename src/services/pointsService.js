@@ -308,7 +308,9 @@ async function possibleRanking(
     if (a.highestPlace !== b.highestPlace) {
       return a.highestPlace - b.highestPlace;
     }
-    return a.name.localeCompare(b.name);
+    // A nameless entry sorts first instead of throwing: localeCompare on an
+    // undefined name would fail the whole ranking response.
+    return (a.name ?? '').localeCompare(b.name ?? '');
   });
 }
 

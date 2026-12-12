@@ -12,7 +12,7 @@ npm install
 npm run dev                      # http://localhost:8080
 ```
 
-You'll need Node.js **v20.6+** (for native `--env-file-if-exists` support). The Dockerfile pins Node 24.16.
+You'll need Node.js **v20.6+** (for native `--env-file-if-exists` support). The Dockerfile pins Node 24.22.
 
 To exercise admin features locally, you'll need a Google OAuth client (free) and a Firestore database. See [`README.md`](./README.md) for the full setup walkthrough.
 

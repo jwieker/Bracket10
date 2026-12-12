@@ -124,6 +124,18 @@ describe('cache TTL expiry', () => {
     return headers;
   }
 
+  test('participant emails never reach any debug header (#835)', () => {
+    cacheSet('entriesByEmail_jane.doe_x@example.com_2026', [], 300);
+    const headers = readDebugHeaders();
+    expect(headers['X-Cache-Active-Keys']).toContain(
+      'entriesByEmail_[redacted]_2026',
+    );
+    const all = [...Object.keys(headers), ...Object.values(headers)].join('|');
+    expect(all).not.toContain('example');
+    expect(all).not.toContain('@');
+    expect(all).not.toContain('jane');
+  });
+
   test('a value survives until its TTL and is gone after it', () => {
     cacheSet('live_scores', { rank: 1 }, 300);
 

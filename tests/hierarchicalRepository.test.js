@@ -7,6 +7,7 @@ import {
   ConferenceRepository,
   SessionRepository,
   _isExcludedOnlyGroupForTests,
+  _applySwapsToPicksForTests,
 } from '../src/repositories/hierarchicalRepository.js';
 import { APP_CONFIG } from '../src/config/app.js';
 import { ValidationError } from '../src/utils/errors.js';
@@ -40,6 +41,7 @@ const {
   cacheDel,
   invalidateCache,
   runTransactionMock,
+  createMock,
   getAllMock,
 } = vi.hoisted(() => {
   const docGetMock = vi.fn();
@@ -111,11 +113,13 @@ const {
         .mockImplementation((...refs) => Promise.all(refs.map((r) => r.get()))),
       update: vi.fn().mockImplementation((_ref, data) => updateMock(data)),
       set: vi.fn().mockImplementation((_ref, data) => setMock(data)),
+      create: vi.fn().mockImplementation((_ref, data) => createMock(data)),
       delete: vi.fn().mockImplementation((_ref) => deleteMock()),
     };
     return await cb(tx);
   });
 
+  const createMock = vi.fn();
   const getAllMock = vi.fn();
 
   return {
@@ -140,6 +144,7 @@ const {
     cacheDel,
     invalidateCache,
     runTransactionMock,
+    createMock,
     getAllMock,
   };
 });
@@ -1399,6 +1404,35 @@ describe('ViewRepository', () => {
     expect(docMock).toHaveBeenCalledWith('MyGroup');
     expect(cacheDel).toHaveBeenCalledWith('allGroups');
     expect(cacheDel).toHaveBeenCalledWith('groupByName_mygroup');
+  });
+
+  test('createGroup allocates max+1 and uses create() inside a transaction (#837)', async () => {
+    queryGetMock.mockResolvedValue({
+      empty: false,
+      docs: [makeDoc('x', { id: 7 })],
+    });
+    const id = await repo.createGroup('NewGroup');
+    expect(id).toBe(8);
+    expect(runTransactionMock).toHaveBeenCalledTimes(1);
+    expect(createMock).toHaveBeenCalledWith({ id: 8, name: 'NewGroup' });
+    expect(setMock).not.toHaveBeenCalledWith({ id: 8, name: 'NewGroup' });
+    expect(cacheDel).toHaveBeenCalledWith('allGroups');
+    expect(cacheDel).toHaveBeenCalledWith('groupByName_newgroup');
+  });
+
+  test('createGroup starts at id 1 when no groups exist', async () => {
+    queryGetMock.mockResolvedValue({ empty: true });
+    expect(await repo.createGroup('First')).toBe(1);
+    expect(createMock).toHaveBeenCalledWith({ id: 1, name: 'First' });
+  });
+
+  test('createGroup propagates a create() failure and busts no cache', async () => {
+    queryGetMock.mockResolvedValue({ empty: true });
+    createMock.mockImplementationOnce(() => {
+      throw new Error('ALREADY_EXISTS');
+    });
+    await expect(repo.createGroup('Dup')).rejects.toThrow('ALREADY_EXISTS');
+    expect(cacheDel).not.toHaveBeenCalledWith('allGroups');
   });
 
   test('getAllGroups returns sorted names and caches for 24h', async () => {
@@ -4529,5 +4563,75 @@ describe('isExcludedOnlyGroup', () => {
 
   it('should return false when groups is empty', () => {
     expect(_isExcludedOnlyGroupForTests([])).toBe(false);
+  });
+});
+
+describe('applySwapsToPicks', () => {
+  it('should return original picks and hasChanged=false when picks is undefined', () => {
+    const { hasChanged, newPicks } = _applySwapsToPicksForTests(undefined, [
+      [2, 1],
+    ]);
+    expect(hasChanged).toBe(false);
+    expect(newPicks).toEqual([]);
+  });
+
+  it('should return original picks and hasChanged=false when swaps is empty', () => {
+    const { hasChanged, newPicks } = _applySwapsToPicksForTests([1, 2, 3], []);
+    expect(hasChanged).toBe(false);
+    expect(newPicks).toEqual([1, 2, 3]);
+  });
+
+  it('should not change picks when removeSID is not in picks', () => {
+    const { hasChanged, newPicks } = _applySwapsToPicksForTests(
+      [1, 2, 3],
+      [[4, 99]],
+    );
+    expect(hasChanged).toBe(false);
+    expect(newPicks).toEqual([1, 2, 3]);
+  });
+
+  it('should not change picks when removeSID is null or undefined', () => {
+    const { hasChanged, newPicks } = _applySwapsToPicksForTests(
+      [1, 2, 3],
+      [
+        [4, null],
+        [5, undefined],
+      ],
+    );
+    expect(hasChanged).toBe(false);
+    expect(newPicks).toEqual([1, 2, 3]);
+  });
+
+  it('should apply a single swap correctly', () => {
+    const { hasChanged, newPicks } = _applySwapsToPicksForTests(
+      [1, 2, 3],
+      [[99, 2]],
+    );
+    expect(hasChanged).toBe(true);
+    expect(newPicks).toEqual([1, 99, 3]);
+  });
+
+  it('should apply multiple swaps correctly', () => {
+    const { hasChanged, newPicks } = _applySwapsToPicksForTests(
+      [1, 2, 3, 4],
+      [
+        [99, 2],
+        [100, 4],
+      ],
+    );
+    expect(hasChanged).toBe(true);
+    expect(newPicks).toEqual([1, 99, 3, 100]);
+  });
+
+  it('should handle cascading swaps correctly (though not standard usage)', () => {
+    const { hasChanged, newPicks } = _applySwapsToPicksForTests(
+      [1, 2, 3],
+      [
+        [99, 2],
+        [100, 99],
+      ],
+    );
+    expect(hasChanged).toBe(true);
+    expect(newPicks).toEqual([1, 100, 3]);
   });
 });

@@ -398,6 +398,27 @@ describe('POST /newGroup', () => {
     expect(res.status).toBe(201);
     expect(addNewGroup).toHaveBeenCalledExactlyOnceWith('FreshGroup');
   });
+
+  test.each([
+    ['missing', {}],
+    ['empty', { groupName: '' }],
+    ['whitespace-only', { groupName: '   ' }],
+    ['number', { groupName: 123 }],
+    ['array', { groupName: ['a', 'b'] }],
+    ['object', { groupName: { name: 'x' } }],
+  ])(
+    'admin with valid CSRF and %s groupName → 400, nothing written',
+    async (_label, badBody) => {
+      const res = await post('/newGroup', {
+        body: badBody,
+        asAdmin: true,
+        csrf: CSRF_TOKEN,
+      });
+      expect(res.status).toBe(400);
+      expect(verifyGroupExists).not.toHaveBeenCalled();
+      expect(addNewGroup).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('POST /admin/mark-emails-sent', () => {
@@ -586,21 +607,34 @@ describe('POST /admin/cloud/deploy', () => {
 });
 
 describe('POST /admin/logout', () => {
-  // Unlike the other routes above, this one isn't admin-guarded (a stale/expired
-  // admin session must still be able to log itself out), so it needs its own
-  // session objects with real save/destroy mocks rather than the post() helper's
-  // ADMIN_SESSION shape.
-  test('destroys the session and redirects to /updates', async () => {
-    session = {
-      siteAdmin: true,
-      adminEmail: 'admin@x.com',
-      destroy: vi.fn((cb) => cb()),
-      save: vi.fn((cb) => cb()),
-    };
-    const res = await fetch(`${baseUrl}/admin/logout`, {
+  // Deliberately NOT behind requireSiteAdmin: a stale/expired admin session must
+  // still be able to log itself out. verifyCsrf is the guard instead. It needs
+  // the per-session token, so a cross-site POST (no token) and an anonymous
+  // caller (no session token at all) are rejected before the handler touches the
+  // session store. Each test builds its own session with real save/destroy mocks
+  // rather than using the post() helper's ADMIN_SESSION shape.
+  const logoutSession = (overrides = {}) => ({
+    siteAdmin: true,
+    csrfToken: CSRF_TOKEN,
+    destroy: vi.fn((cb) => cb()),
+    save: vi.fn((cb) => cb()),
+    ...overrides,
+  });
+
+  const postLogout = ({
+    headers = { 'x-csrf-token': CSRF_TOKEN },
+    body,
+  } = {}) =>
+    fetch(`${baseUrl}/admin/logout`, {
       method: 'POST',
       redirect: 'manual',
+      headers,
+      body,
     });
+
+  test('destroys the session and redirects to /updates', async () => {
+    session = logoutSession({ adminEmail: 'admin@x.com' });
+    const res = await postLogout();
     await res.text();
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('/updates');
@@ -608,15 +642,10 @@ describe('POST /admin/logout', () => {
   });
 
   test('session.destroy failing → 500, not a redirect that pretends logout succeeded (#368)', async () => {
-    session = {
-      siteAdmin: true,
+    session = logoutSession({
       destroy: vi.fn((cb) => cb(new Error('store unavailable'))),
-      save: vi.fn((cb) => cb()),
-    };
-    const res = await fetch(`${baseUrl}/admin/logout`, {
-      method: 'POST',
-      redirect: 'manual',
     });
+    const res = await postLogout();
     const text = await res.text();
     expect(res.status).toBe(500);
     expect(text).toBe('Logout failed');
@@ -627,16 +656,8 @@ describe('POST /admin/logout', () => {
   // participant session coexists — which was previously untested for either
   // outcome (pr-debate review on #420).
   test('saves the session and redirects to /updates when a participant session coexists', async () => {
-    session = {
-      siteAdmin: true,
-      userEmail: 'player@x.com',
-      destroy: vi.fn((cb) => cb()),
-      save: vi.fn((cb) => cb()),
-    };
-    const res = await fetch(`${baseUrl}/admin/logout`, {
-      method: 'POST',
-      redirect: 'manual',
-    });
+    session = logoutSession({ userEmail: 'player@x.com' });
+    const res = await postLogout();
     await res.text();
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('/updates');
@@ -644,19 +665,68 @@ describe('POST /admin/logout', () => {
   });
 
   test('session.save failing (userEmail present) → 500, not a redirect that pretends logout succeeded (#368)', async () => {
-    session = {
-      siteAdmin: true,
+    session = logoutSession({
       userEmail: 'player@x.com',
-      destroy: vi.fn((cb) => cb()),
       save: vi.fn((cb) => cb(new Error('store unavailable'))),
-    };
-    const res = await fetch(`${baseUrl}/admin/logout`, {
-      method: 'POST',
-      redirect: 'manual',
     });
+    const res = await postLogout();
     const text = await res.text();
     expect(res.status).toBe(500);
     expect(text).toBe('Logout failed');
+  });
+
+  test('a POST with no CSRF token is rejected and the admin session is left intact (#834)', async () => {
+    session = logoutSession();
+    const res = await postLogout({ headers: {} });
+    await res.text();
+    expect(res.status).toBe(403);
+    expect(session.destroy).not.toHaveBeenCalled();
+    expect(session.save).not.toHaveBeenCalled();
+    expect(session.siteAdmin).toBe(true);
+    expect(session.csrfToken).toBe(CSRF_TOKEN);
+  });
+
+  test('a wrong token of the same length as the real one is rejected', async () => {
+    session = logoutSession();
+    const res = await postLogout({
+      headers: { 'x-csrf-token': 'x'.repeat(CSRF_TOKEN.length) },
+    });
+    await res.text();
+    expect(res.status).toBe(403);
+    expect(session.destroy).not.toHaveBeenCalled();
+    expect(session.siteAdmin).toBe(true);
+  });
+
+  test('an anonymous caller (no session token) is rejected before the session store is touched (#834)', async () => {
+    session = { destroy: vi.fn((cb) => cb()), save: vi.fn((cb) => cb()) };
+    const res = await postLogout({
+      headers: { 'x-csrf-token': 'anything-the-caller-makes-up' },
+    });
+    await res.text();
+    expect(res.status).toBe(403);
+    expect(session.destroy).not.toHaveBeenCalled();
+    expect(session.save).not.toHaveBeenCalled();
+  });
+
+  test('the _csrf form field works, as the Logout button in admin-nav submits it', async () => {
+    session = logoutSession();
+    const res = await postLogout({
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `_csrf=${CSRF_TOKEN}`,
+    });
+    await res.text();
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/updates');
+    expect(session.destroy).toHaveBeenCalled();
+  });
+
+  test('a session that has lost siteAdmin can still log itself out (no admin guard, by design)', async () => {
+    session = logoutSession({ siteAdmin: undefined });
+    const res = await postLogout();
+    await res.text();
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/updates');
+    expect(session.destroy).toHaveBeenCalled();
   });
 });
 

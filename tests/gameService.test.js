@@ -4,6 +4,7 @@ import {
   undoTeamRecords,
   setRepositories as setGameServiceRepositories,
 } from '../src/services/gameService.js';
+import Logger from '../src/utils/logger.js';
 
 const mockGameRepository = {
   resolveGame: vi.fn(),
@@ -363,6 +364,21 @@ describe('GameService', () => {
           updateTeamRecords(10, 20, 0, 64, 5, 1, 2024),
         ).rejects.toThrow('canonical failed');
         expect(mockGameRepository.updateWinner).not.toHaveBeenCalled();
+      });
+
+      test('logs and propagates error when setting winner fails', async () => {
+        const errorSpy = vi.spyOn(Logger, 'error').mockImplementation(() => {});
+        const testError = new Error('update winner failed');
+        mockGameRepository.updateWinner.mockRejectedValue(testError);
+
+        await expect(
+          updateTeamRecords(10, 20, 0, 64, 5, 1, 2024),
+        ).rejects.toThrow('update winner failed');
+        expect(errorSpy).toHaveBeenCalledWith(
+          'Error updating FF game records:',
+          testError,
+        );
+        errorSpy.mockRestore();
       });
 
       test('a failed resolution converges when the next poll run retries it', async () => {

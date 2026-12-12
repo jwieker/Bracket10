@@ -3,14 +3,12 @@
   "version": "1.0.0",
   "type": "module",
   "dependencies": {
-    "@google-cloud/firestore": "^8.5.0"
+    "@google-cloud/firestore": "^9.4.1"
   },
   "devDependencies": {
     "esbuild": "^0.28.1"
   },
   "overrides": {
-    "minimatch": "^10.2.1",
-    "glob": "^11.0.2",
     "@tootallnate/once": "3.0.1",
     "ip-address": "^10.2.0"
   }

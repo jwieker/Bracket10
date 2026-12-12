@@ -30,7 +30,10 @@ router.post(
   adminCloudDeploy,
 );
 
-router.post('/admin/logout', async (req, res) => {
+// verifyCsrf without requireSiteAdmin, on purpose: a stale admin session must
+// still be able to log itself out, but a cross-site POST (no token) or an
+// anonymous caller (no session token) must not reach the session store.
+router.post('/admin/logout', verifyCsrf, async (req, res) => {
   delete req.session.siteAdmin;
   delete req.session.adminEmail;
   delete req.session.csrfToken;
