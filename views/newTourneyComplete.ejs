@@ -57,13 +57,13 @@
 
             <!-- ══ FIRST FOUR ══════════════════════════════════════════════════ -->
             <div class="card my-3 border-primary">
-                <div class="card-header fw-bold">First Four</div>
+                <div class="card-header fw-bold">Opening Round</div>
                 <div class="card-body">
                     <div class="form-check mb-3">
                         <input class="form-check-input" type="checkbox" id="includeFirstFour"
                             data-action-change="toggleFirstFour">
                         <label class="form-check-label fw-bold" for="includeFirstFour">
-                            Include First Four games
+                            Include Opening Round games
                         </label>
                     </div>
 
@@ -72,7 +72,7 @@
                             <div class="col-auto">
                                 <label class="form-label mb-0">Number of games</label>
                                 <input type="number" id="ffGameCount" class="form-control" style="width:80px"
-                                    value="4" min="1" max="8" data-action-change="updateFFGameRows">
+                                    value="12" min="1" max="16" data-action-change="updateFFGameRows">
                             </div>
                             <div class="col-auto">
                                 <label class="form-label mb-0">Date 1 (YYYYMMDD)</label>
@@ -228,7 +228,7 @@
                                     </div>
                                 </div>
                                 <div class="col-1 text-center">
-                                    <input type="checkbox" class="form-check-input ff-slot-check" title="First Four slot"
+                                    <input type="checkbox" class="form-check-input ff-slot-check" title="Opening Round slot"
                                         data-game-id="<%= gameId %>" data-seed="<%= s1 %>">
                                 </div>
                             </div>
@@ -253,7 +253,7 @@
                                     </div>
                                 </div>
                                 <div class="col-1 text-center">
-                                    <input type="checkbox" class="form-check-input ff-slot-check" title="First Four slot"
+                                    <input type="checkbox" class="form-check-input ff-slot-check" title="Opening Round slot"
                                         data-game-id="<%= gameId %>" data-seed="<%= s2 %>">
                                 </div>
                             </div>
@@ -483,10 +483,10 @@
             if (checked) renderFFGameRows();
         }
 
-        let currentFFCount = 4;
+        let currentFFCount = 12;
 
         function updateFFGameRows() {
-            currentFFCount = Number(document.getElementById('ffGameCount').value) || 4;
+            currentFFCount = Number(document.getElementById('ffGameCount').value) || 12;
             renderFFGameRows();
         }
 
@@ -651,7 +651,7 @@
                 games.push(`${regions[regionSlot]}-${gameId}-${seed}-${select.value}`);
             });
             if (missingR1) {
-                setStatus(statusEl, '⚠ Please select all Round 1 teams (or mark as First Four slot).');
+                setStatus(statusEl, '⚠ Please select all Round 1 teams (or mark as Opening Round slot).');
                 return;
             }
 
@@ -681,11 +681,11 @@
                     body[`ff_nextGameSpot_${i}`] = Number(row.querySelector('.ff-nextspot-select').value);
                 });
                 if (missingFF) {
-                    setStatus(statusEl, '⚠ Please select both teams for all First Four games.');
+                    setStatus(statusEl, '⚠ Please select both teams for all Opening Round games.');
                     return;
                 }
                 if (badSeed) {
-                    setStatus(statusEl, '⚠ Please enter a seed between 1 and 16 for all First Four games.');
+                    setStatus(statusEl, '⚠ Please enter a seed between 1 and 16 for all Opening Round games.');
                     return;
                 }
             }

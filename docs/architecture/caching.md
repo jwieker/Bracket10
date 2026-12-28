@@ -1,6 +1,6 @@
 ---
 tags: [architecture, caching, performance]
-updated: 2026-09-11
+updated: 2026-12-28
 ---
 
 # Caching
@@ -35,9 +35,18 @@ intentionally unavailable; the public offline page and listed assets remain usab
 Provides a tiny local in-memory TTL cache with helpers: `cacheGet`, `cacheSet`, `cacheDel`, `invalidateCache`, and `clearAllCache`.
 
 - **Default TTL:** 30 minutes. Static reference data uses 24-hour TTL. Pass an explicit TTL as the third arg to `cacheSet` when overriding.
-- **Important:** Cache is instance-local — caches are fragmented if Cloud Run scales to multiple instances.
+- **Important:** Cache is instance-local. [Across instances](#across-instances) covers how a write elsewhere reaches it.
+- **Loads that straddle a drop are not cached** on the four one-hour keys ([below](#across-instances)): they take `cacheMark()` before loading and pass it to `cacheSet`.
 - **In development mode**, every `cacheGet` logs `[DEBUG] CACHE HIT: <key>` or `[DEBUG] CACHE MISS: <key>`. A miss is always followed by a `[DEBUG] DB CALL:` line from the repository.
 - **Implementation note:** This used to depend on `node-cache`. It is now a local `Map`-based cache that stores `{ value, expiresAt }`, lazily prunes expired keys, and tracks hit/miss stats for `cacheDebugMiddleware`.
+
+## Across instances
+
+The poll job and other web instances cannot reach this instance's cache. So every repository write to entries, games, school records or regions also counts up `year_{year}` in the `cacheVersions/current` document (`cacheVersionRepository.publish`); the admin **Clear cache** button counts up `all`.
+
+`middleware/freshData.js` reads that one document at most every 30 seconds, and drops the years whose counter moved. A request waits at most a second for that read. It is mounted after the home and info pages, so they never read Firestore. That keeps the long TTL (`LIVE_CACHE_SECONDS`, one hour) on the four keys public pages load: `tournamentDetails_`, `groupTeams_`, `gameViewData_` and `fullGridData_`.
+
+A write made outside the repositories (a script, the Firestore console) or by an out-of-date poll job image publishes nothing, so it shows only when the hour ends or after **Clear cache**.
 
 ## Cache Invalidation Rules
 
@@ -56,13 +65,13 @@ Follow these precisely:
 |---|---|---|---|
 | `getActiveGames` (repo) | `activeGames_{year}` | 5 min | game write |
 | `getActiveAndFutureGames` (repo) | `activeFutureGames_{year}` | 5 min | game write |
-| `getAllTournamentDetails` (repo) | `tournamentDetails_{year}` | 5 min | game write |
+| `getAllTournamentDetails` (repo) | `tournamentDetails_{year}` | 1 hour | game write |
 | `getTournamentTeams` (repo) | `allTeamNames_{year}` | 24 hours | schoolRecord write |
 | `getAllEntries` (repo) | `allEntries_{year}` | 30 min | entry write |
 | `getEntriesForGroup` (repo) | `entriesForGroup_{group}_{year}` | 30 min | entry write |
-| `getGroupTeams` (repo) | `groupTeams_{group}_{year}` | 5 min | entry or points write |
-| `buildGameViewData` (service) | `gameViewData_{year}_{group}` | 5 min | game, entry, or points write |
-| `buildFullGridData` (service) | `fullGridData_{year}_{group}` | 5 min | game, entry, or points write |
+| `getGroupTeams` (repo) | `groupTeams_{group}_{year}` | 1 hour | entry or points write |
+| `buildGameViewData` (service) | `gameViewData_{year}_{group}` | 1 hour | game, entry, or points write |
+| `buildFullGridData` (service) | `fullGridData_{year}_{group}` | 1 hour | game, entry, or points write |
 | `findGroupByName` (repo) | `groupByName_{name}` | 24 hours | group add |
 | `getAllYearsForGroup` (repo) | `yearsForGroup_{group}` | 24 hours | never (static) |
 | `getAllGroups` (repo) | `allGroups` | 24 hours | group add |

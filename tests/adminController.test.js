@@ -6,7 +6,6 @@ import {
   adminSystemPage,
   adminCloudPage,
   adminCloudBudgetRefresh,
-  adminCloudDeploy,
   changeYear,
 } from '../src/controllers/adminController.js';
 
@@ -17,20 +16,14 @@ vi.mock('../src/repositories/index.js', () => ({
 vi.mock('../src/services/index.js', () => ({
   getTournamentData: vi.fn(),
   getBudgetStatus: vi.fn(),
-  triggerProductionDeploy: vi.fn(),
   getCloudConsoleLinks: vi.fn(() => ({
     projectId: 'test-proj',
-    deployBranch: 'main',
     firestore: 'https://example/fs',
   })),
 }));
 
 import { gameRepository } from '../src/repositories/index.js';
-import {
-  getTournamentData,
-  getBudgetStatus,
-  triggerProductionDeploy,
-} from '../src/services/index.js';
+import { getTournamentData, getBudgetStatus } from '../src/services/index.js';
 
 function mockRes() {
   return {
@@ -238,31 +231,5 @@ describe('adminCloudBudgetRefresh', () => {
       configured: true,
       budgets: [{ displayName: 'B', amount: 5, currency: 'USD' }],
     });
-  });
-});
-
-describe('adminCloudDeploy', () => {
-  test('returns 200 with build info on success', async () => {
-    triggerProductionDeploy.mockResolvedValue({
-      ok: true,
-      buildId: 'abc',
-      branch: 'main',
-    });
-    const res = mockRes();
-    await adminCloudDeploy(mockReq({ method: 'POST' }), res);
-    expect(res.status).not.toHaveBeenCalled();
-    expect(res.json).toHaveBeenCalledWith({
-      ok: true,
-      buildId: 'abc',
-      branch: 'main',
-    });
-  });
-
-  test('returns 500 when trigger fails', async () => {
-    triggerProductionDeploy.mockResolvedValue({ ok: false, error: 'boom' });
-    const res = mockRes();
-    await adminCloudDeploy(mockReq({ method: 'POST' }), res);
-    expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({ ok: false, error: 'boom' });
   });
 });

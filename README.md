@@ -159,7 +159,7 @@ GCP / OAuth / Cloud Run config is mechanical. Use these prompts with any AI assi
 
 **5. To set up the ESPN polling jobs once the tournament approaches:**
 
-> Read [`docs/features/espn-polling.md`](./docs/features/espn-polling.md) and [`docs/tournament/espn-setup.md`](./docs/tournament/espn-setup.md) and walk me through creating the Cloud Scheduler jobs `espn-poll-day` and `espn-poll-night` for my Cloud Run service `<SERVICE_NAME>` in project `<MY_PROJECT_ID>`. Verify they're correctly invoking `POST /admin/espn-poll` and ask me to confirm scores updated before you call it done.
+> Read [`docs/features/espn-polling.md`](./docs/features/espn-polling.md) and [`docs/tournament/espn-setup.md`](./docs/tournament/espn-setup.md) and walk me through deploying the `espn-poll` Cloud Run job and creating its Cloud Scheduler jobs in project `<MY_PROJECT_ID>`. Verify the scheduler jobs run it and ask me to confirm scores updated before you call it done.
 
 > **Tip:** the AI assistant in [Claude Code](https://claude.com/claude-code) can run `gcloud` for you locally, so you don't have to copy commands back and forth. Just authenticate once with `gcloud auth login` and let it drive.
 
@@ -218,11 +218,11 @@ npm start        # one-shot production-style boot
 NODE_ENV=development npm run dev   # used for development (default)
 ```
 
-| `NODE_ENV`    | UI                        | Tournament year                                         |
-| ------------- | ------------------------- | ------------------------------------------------------- |
-| `development` | All debug options visible | Dev year (in `src/config/app.js`)                       |
-| `test`        | All debug options visible | Dev year, logs silenced                                 |
-| `production`  | Production UI             | Whatever `currentYear` is set to in `src/config/app.js` |
+| `NODE_ENV`    | UI                        | Tournament year                             |
+| ------------- | ------------------------- | ------------------------------------------- |
+| `development` | All debug options visible | Dev year (in `src/config/app.js`)           |
+| `test`        | All debug options visible | Season after the dev year, logs silenced    |
+| `production`  | Production UI             | The current season (`src/config/season.js`) |
 
 ### Running tests
 
@@ -233,12 +233,16 @@ npm run test:coverage        # adds @vitest/coverage-v8 report (HTML in coverage
 
 Tests run automatically on every push to `main` and every PR via [`.github/workflows/test.yml`](./.github/workflows/test.yml).
 
-**Live E2E tests** hit a real Firestore database, are gated behind `LIVE_E2E=true`, and are intentionally not run in CI. Set up `GOOGLE_APPLICATION_CREDENTIALS` (or `gcloud auth application-default login`) before running:
+**Live E2E tests** hit a real Firestore database, and are gated behind `LIVE_E2E=true`. CI runs the same suites only against a throwaway emulator, never a real database. To run them for real, set up `GOOGLE_APPLICATION_CREDENTIALS` (or `gcloud auth application-default login`) before running:
 
 ```bash
 npm run test:live-e2e-v3     # ESPN poll, cache invalidation & conference history
 npm run test:live-e2e-v4     # full real 2022 bracket, ranking/ties, idempotency, email lifecycle
+npm run test:live-e2e-2027   # 2027 format, 12 Opening Round games through the title game
+npm run test:targeted-updates # rescoring only the entries a game affects
 ```
+
+With the Firestore emulator running on port 8085, `test:e2e-v3`, `test:e2e-v4`, `test:e2e-2027` and `test:e2e-targeted` run the same suites with no credentials.
 
 See `tests/e2e-v4.live.md` for full details.
 
@@ -349,28 +353,11 @@ gcloud run services describe <your-service-name> --region us-central1
 
 ## Cloud Scheduler (ESPN Poll Jobs)
 
-Two Cloud Scheduler jobs hit `POST /admin/espn-poll` every 15 minutes during active game windows.
-
-| Job               | Schedule                   | Window                   |
-| ----------------- | -------------------------- | ------------------------ |
-| `espn-poll-day`   | `*/15 17-23 * 3-4 0,4,5,6` | Thu–Sun, 5PM–midnight ET |
-| `espn-poll-night` | `*/15 0-1 * 3-4 0,1,5,6`   | Fri–Mon, midnight–2AM ET |
+Cloud Scheduler jobs run the `espn-poll` Cloud Run job during game windows. Their schedules are managed in Google Cloud and need new dates each year; see [docs/tournament/espn-setup.md](./docs/tournament/espn-setup.md), Step 6.
 
 ```bash
 gcloud scheduler jobs list --project=$GOOGLE_CLOUD_PROJECT --location=us-central1
 ```
-
-```bash
-gcloud scheduler jobs update http espn-poll-day \
-  --project=$GOOGLE_CLOUD_PROJECT \
-  --location=us-central1 \
-  --schedule="*/15 17-23 * 3-4 0,4,5,6" \
-  --time-zone="America/New_York"
-```
-
-> Note: These jobs are a source of Cloud Run network egress costs. Disable or reduce frequency when the tournament is not active.
-
-For ESPN setup, activation steps, and historical import, see [docs/espn-setup.md](./docs/espn-setup.md).
 
 ## PWA Support
 

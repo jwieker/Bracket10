@@ -11,6 +11,7 @@ import {
   validateEntryId,
   homeErrorRedirect,
 } from '../src/utils/controllerUtils.js';
+import { thisYear } from '../src/config/app.js';
 import { ValidationError, ServiceError } from '../src/utils/errors.js';
 
 function mockRes() {
@@ -135,8 +136,18 @@ describe('parseYear', () => {
   });
 
   test('throws ValidationError for year more than 1 year in the future', () => {
-    const tooFar = new Date().getFullYear() + 2;
+    const tooFar = Math.max(new Date().getFullYear() + 1, thisYear) + 1;
     expect(() => parseYear(String(tooFar))).toThrow(ValidationError);
+  });
+
+  test('allows the site year when it runs ahead of the calendar', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-01T12:00:00Z'));
+    try {
+      expect(parseYear(String(thisYear))).toBe(thisYear);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('allows year equal to currentYear + 1', () => {

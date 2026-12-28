@@ -26,8 +26,8 @@ import {
   _getMonthToDateSpendForTests,
   _getDailySpendForTests,
   getBudgetStatus,
-  triggerProductionDeploy,
   _clearBudgetCacheForTests,
+  getCloudConsoleLinks,
 } from '../src/services/cloudService.js';
 
 describe('cloudService', () => {
@@ -41,7 +41,6 @@ describe('cloudService', () => {
     process.env = { ...originalEnv };
     delete process.env.GCP_BILLING_EXPORT_TABLE;
     delete process.env.GCP_BILLING_ACCOUNT_ID;
-    delete process.env.GCP_CLOUD_BUILD_TRIGGER_ID;
     delete process.env.GOOGLE_CLOUD_PROJECT;
     delete process.env.GCP_PROJECT_ID;
   });
@@ -363,57 +362,12 @@ describe('cloudService', () => {
     });
   });
 
-  describe('triggerProductionDeploy', () => {
-    test('returns error if GCP_CLOUD_BUILD_TRIGGER_ID is not set', async () => {
-      const result = await triggerProductionDeploy();
-      expect(result).toEqual({
-        ok: false,
-        error: 'GCP_CLOUD_BUILD_TRIGGER_ID is not set',
-      });
-    });
-
-    test('triggers Cloud Build run endpoint and returns build info on success', async () => {
-      process.env.GCP_CLOUD_BUILD_TRIGGER_ID = 'trigger-uuid-123';
-      process.env.GOOGLE_CLOUD_PROJECT = 'my-project';
-
-      mockRequest.mockResolvedValue({
-        data: {
-          metadata: {
-            build: {
-              id: 'build-id-999',
-              logUrl: 'https://console.cloud.google.com/build-log',
-            },
-          },
-        },
-      });
-
-      const result = await triggerProductionDeploy();
-
-      expect(mockRequest).toHaveBeenCalledWith(
-        expect.objectContaining({
-          url: 'https://cloudbuild.googleapis.com/v1/projects/my-project/triggers/trigger-uuid-123:run',
-          method: 'POST',
-          data: { branchName: 'main' },
-        }),
+  describe('getCloudConsoleLinks', () => {
+    test('links the deploy card to the Cloud Build triggers', async () => {
+      const links = await getCloudConsoleLinks();
+      expect(links.cloudBuildTriggers).toBe(
+        'https://console.cloud.google.com/cloud-build/triggers?project=my-project',
       );
-
-      expect(result).toEqual({
-        ok: true,
-        buildId: 'build-id-999',
-        logUrl: 'https://console.cloud.google.com/build-log',
-        branch: 'main',
-      });
-    });
-
-    test('handles failure in Cloud Build triggers run gracefully', async () => {
-      process.env.GCP_CLOUD_BUILD_TRIGGER_ID = 'trigger-uuid-123';
-      mockRequest.mockRejectedValue(new Error('Trigger Not Found'));
-
-      const result = await triggerProductionDeploy();
-      expect(result).toEqual({
-        ok: false,
-        error: 'GCP API ?: Trigger Not Found',
-      });
     });
   });
 
@@ -422,13 +376,9 @@ describe('cloudService', () => {
       mockProjectIdValue = ''; // Unresolved / empty
       process.env.GCP_BILLING_EXPORT_TABLE =
         'my-project.billing_dataset.gcp_billing_export_v1';
-      process.env.GCP_CLOUD_BUILD_TRIGGER_ID = 'trigger-uuid-123';
 
       const spend = await _getMonthToDateSpendForTests();
       expect(spend.error).toContain('GCP project ID could not be determined');
-
-      const deploy = await triggerProductionDeploy();
-      expect(deploy.error).toContain('GCP project ID could not be determined');
     });
 
     test('recovers from transient resolution errors and retries on subsequent requests', async () => {

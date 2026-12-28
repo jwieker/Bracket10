@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <%- include('partials/admin-header') %>
+</head>
+
+<body class="bg-light">
+    <% locals.adminSection = 'links'; %>
+    <%- include('partials/admin-nav') %>
+
+    <div class="container pb-4" style="max-width: 52rem;">
+        <% if (!groups.length) { %>
+            <p>No groups yet.</p>
+        <% } %>
+        <% groups.forEach(function (group) { %>
+            <div class="card p-3 mb-2">
+                <h2 class="fs-6 fw-bold"><%= group.name %></h2>
+                <% [['Join', group.joinUrl], ['View', group.viewUrl]].forEach(function (link) { %>
+                    <div class="input-group input-group-sm mb-1">
+                        <span class="input-group-text" style="width: 4rem;"><%= link[0] %></span>
+                        <input class="form-control" type="text" readonly value="<%= link[1] %>"
+                            aria-label="<%= link[0] %> link for <%= group.name %>">
+                        <button class="btn btn-outline-secondary" type="button" data-copy="<%= link[1] %>">Copy</button>
+                    </div>
+                <% }); %>
+            </div>
+        <% }); %>
+    </div>
+
+    <%- include('partials/scripts') %>
+    <script nonce="<%= cspNonce %>">
+        document.addEventListener('click', function (event) {
+            const button = event.target.closest('[data-copy]');
+            if (!button) return;
+            navigator.clipboard.writeText(button.dataset.copy).then(
+                function () { button.textContent = 'Copied'; },
+                function () { button.previousElementSibling.select(); }
+            );
+        });
+    </script>
+</body>
+
+</html>

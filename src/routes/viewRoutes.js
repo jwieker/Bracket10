@@ -3,6 +3,7 @@ import {
   rateLimit,
   firestoreRateLimit,
   normalizeIP,
+  dailyCap,
 } from '../middleware/rateLimit.js';
 import {
   getFullGrid,
@@ -48,6 +49,11 @@ import {
 } from '../controllers/selfServiceController.js';
 import { getPlayground } from '../controllers/playgroundController.js';
 import {
+  joinGroup,
+  viewGroup,
+  adminGroupLinksPage,
+} from '../controllers/groupLinkController.js';
+import {
   requireSiteAdmin,
   requireUser,
 } from '../middleware/adminMiddleware.js';
@@ -75,6 +81,19 @@ const createEntryLimiter = firestoreRateLimit({
   keyGenerator: (req) => `createEntry:${normalizeIP(req.ip) || 'unknown'}`,
   message: 'Too many entry submissions. Please try again in a minute.',
 });
+
+// The per-minute cap alone still lets one script add tens of thousands of
+// entries a day, so each visitor also has a daily budget. The site-wide one is
+// spent in entryVerify, only for a valid entry. Signed-in admins are exempt.
+const dailyIpCap = firestoreRateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  max: dailyCap('ENTRY_DAILY_LIMIT_PER_IP', 40),
+  keyGenerator: (req) => `entryDay:${normalizeIP(req.ip) || 'unknown'}`,
+  message: 'Too many entries from your network today. Please try again later.',
+  standardHeaders: false,
+});
+const dailyIpEntryLimiter = (req, res, next) =>
+  req.session?.siteAdmin ? next() : dailyIpCap(req, res, next);
 
 // createEntryLimiter is a Firestore transaction; check the cheap synchronous
 // window condition first so the ~361 days/year registration is closed, a POST
@@ -120,6 +139,10 @@ router.get('/playground', publicLimiter, getPlayground);
 router.post('/getFullGrid', publicLimiter, getFullGrid);
 router.get('/getFullGridCSV', publicLimiter, getFullGridCSV);
 router.post('/gameView', publicLimiter, gameView);
+// Shareable group links.
+router.get('/g/:code', publicLimiter, viewGroup);
+router.get('/g/:code/join', publicLimiter, joinGroup);
+router.get('/admin/group-links', requireSiteAdmin, adminGroupLinksPage);
 router.post(
   '/newEntry',
   requireRegistrationOpen,
@@ -129,7 +152,10 @@ router.post(
 router.post(
   '/entryVerify',
   requireRegistrationOpen,
+  // Another site must not be able to submit from its visitors' browsers.
+  verifyRequestOrigin,
   createEntryLimiter,
+  dailyIpEntryLimiter,
   entryVerify,
 );
 router.post('/calculateMaxPoints', publicLimiter, calculateMaxPoints);
@@ -164,5 +190,5 @@ router.get(
   getDeletedEntriesController,
 );
 
-export { createEntryLimiter };
+export { createEntryLimiter, dailyIpEntryLimiter, dailyIpCap };
 export default router;

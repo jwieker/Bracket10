@@ -73,7 +73,7 @@
                                                             <option
                                                                 value="<%= regionId %>-<%= game.gameID %>-<%= seeds[(gameIndex * 2) + j - 1] %>-"
                                                                 selected data-play-in="true">
-                                                                <%= ffGame ? `Play-in winner: ${ffGame.team1Name} / ${ffGame.team2Name}` : 'Play-in winner (unresolved)' %>
+                                                                <%= ffGame ? `Opening Round winner: ${ffGame.team1Name} / ${ffGame.team2Name}` : 'Opening Round winner (unresolved)' %>
                                                             </option>
                                                             <% } %>
                                                                 <% allTeams.forEach(team=> { %>

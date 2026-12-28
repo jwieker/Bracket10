@@ -1,6 +1,6 @@
 ---
 tags: [domain, terminology]
-updated: 2026-06-19
+updated: 2026-12-25
 ---
 
 # Domain Terminology
@@ -22,7 +22,7 @@ Points are cumulative and awarded for **winning** a game (advancing to the next 
 
 | Round | Teams Remaining | Points | round (int) |
 |-------|----------------|--------|-------------|
-| First Four | 68 → 64 | 0 | 0 |
+| Opening Round (First Four through 2026) | 76 → 64 from 2027 | 0 | 0 |
 | Round of 64 | 64 → 32 | 2 | 1 |
 | Round of 32 | 32 → 16 | 3 | 2 |
 | Sweet 16 | 16 → 8 | 5 | 3 |

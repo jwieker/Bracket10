@@ -7,7 +7,6 @@ import {
   adminSystemPage,
   adminCloudPage,
   adminCloudBudgetRefresh,
-  adminCloudDeploy,
 } from '../controllers/adminController.js';
 import { requireSiteAdmin } from '../middleware/adminMiddleware.js';
 import { verifyCsrf } from '../middleware/csrf.js';
@@ -23,12 +22,6 @@ router.get('/admin/teams', requireSiteAdmin, adminTeamsPage);
 router.get('/admin/system', requireSiteAdmin, adminSystemPage);
 router.get('/admin/cloud', requireSiteAdmin, adminCloudPage);
 router.get('/admin/cloud/budget', requireSiteAdmin, adminCloudBudgetRefresh);
-router.post(
-  '/admin/cloud/deploy',
-  requireSiteAdmin,
-  verifyCsrf,
-  adminCloudDeploy,
-);
 
 // verifyCsrf without requireSiteAdmin, on purpose: a stale admin session must
 // still be able to log itself out, but a cross-site POST (no token) or an

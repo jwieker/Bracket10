@@ -19,7 +19,10 @@
                     Come back once the games start to see the scores
                 </div>
                 <div class="mb-2 fs-5 text-center">
-                    Take a screenshot for your records. If you have any questions reach out to your group admin.
+                    <% if (typeof emailSent !=='undefined' && emailSent) { %>
+                        You should get an email shortly with a link to edit your team.
+                    <% } %>
+                    If you have any questions reach out to your group admin.
                 </div>
 
                 <% if (typeof isPaymentCollectorGroup !=='undefined' && isPaymentCollectorGroup) { %>

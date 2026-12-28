@@ -1,0 +1,104 @@
+<%# One popup shared by every entry. results.ejs fills a fresh copy of the
+    template below when a name is opened, so the page does not carry a bracket
+    per entry. %>
+<div class="modal fade" id="picksModal" tabindex="-1" aria-labelledby="picksModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content border border-dark border-2"></div>
+    </div>
+</div>
+
+<template id="picksModalTemplate">
+    <div class="modal-content border border-dark border-2">
+        <div class="modal-header bracket-header text-white">
+            <div class="flex-grow-1">
+                <h5 class="modal-title h4 mb-0"
+                    id="picksModalLabel">
+
+                </h5>
+                <div class="d-flex gap-3 mt-1 text-white" style="font-size: 1rem;">
+                    <span>Teams Remaining: <span data-field="teamsRemaining"></span></span>
+                </div>
+            </div>
+            <div class="d-flex gap-2 me-2">
+                <button type="button" class="btn btn-outline-light btn-sm modal-nav-prev" aria-label="Previous entry">&#8592;</button>
+                <button type="button" class="btn btn-outline-light btn-sm modal-nav-next" aria-label="Next entry">&#8594;</button>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"
+                aria-label="Close"></button>
+        </div>
+        <!-- New row for side-by-side layout on large screens -->
+
+        <div class="row">
+            <!-- Bracket Column -->
+            <div class="col-12 col-lg-5">
+                <div class="row m-1">
+                    <div class="biggertext col-9">
+                        <strong>
+                            Points: <span data-field="totalPoints"></span>
+                        </strong>
+                    </div>
+                    <div class="biggertext col-9">
+                        <strong>
+
+                            Max Possible Points: <span data-field="possPoints"></span>
+                        </strong>
+                    </div>
+                </div>
+
+
+                <div class="picks-card-list mx-lg-2 mt-2"></div>
+
+                <div class="d-flex flex-wrap gap-1 mt-2 mb-1 mx-lg-2 px-2" data-field="conferences"></div>
+            </div>
+            <div class="col-12 col-lg-7">
+                <div class="row m-lg-2" id="bracketRow">
+                    <div class="col-12">
+                        <%- include('bracket.ejs') %>
+
+                            <div class="legend row justify-content-center">
+                                <div class="legend-item col-2 picked">
+                                    <span>Upcoming</span>
+                                </div>
+                                <div
+                                    class="legend-item col-2 picked-win text-center">
+                                    <span>Win</span>
+                                </div>
+                                <div class="legend-item col-2 picked-loss">
+                                    <span>Loss</span>
+                                </div>
+                            </div>
+                    </div>
+                </div>
+
+            </div>
+            <!-- Picks Table Column -->
+
+        </div>
+
+    </div>
+</template>
+
+<template id="pickCardTemplate">
+    <div class="pick-card-row d-flex align-items-center gap-2 py-2 px-2">
+        <!-- Logo -->
+        <div class="pick-logo-box flex-shrink-0">
+            <img alt="" style="width:100%;height:100%;object-fit:contain;" loading="lazy">
+            <span class="pick-logo-fallback"></span>
+        </div>
+        <!-- Seed + Name + Region -->
+        <div class="flex-grow-1" style="min-width:0;">
+            <div class="d-flex align-items-center gap-1 flex-wrap">
+                <span class="badge-ds" style="font-size:0.6rem;font-weight:600;" data-field="seed"></span>
+                <span class="fw-semibold text-truncate" style="font-size:0.85rem;" data-field="name"></span>
+            </div>
+            <div class="text-muted" style="font-size:0.7rem;" data-field="region"></div>
+        </div>
+        <!-- W/L chips -->
+        <div class="pick-wl-chips"></div>
+        <!-- Points -->
+        <div class="text-end flex-shrink-0" style="min-width:34px;">
+            <div class="pick-pts fw-bold" style="font-size:0.95rem;line-height:1;"></div>
+            <div class="text-muted" style="font-size:0.65rem;">pts</div>
+        </div>
+    </div>
+</template>

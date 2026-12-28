@@ -37,6 +37,7 @@ vi.mock('../src/repositories/hierarchicalRepository.js');
 vi.mock('../src/utils/cacheUtils.js', () => ({
   cacheGet: vi.fn(() => null),
   cacheSet: vi.fn(),
+  cacheMark: vi.fn(() => 0),
 }));
 
 import {
@@ -672,7 +673,7 @@ describe('buildFullGridData', () => {
     expect(mockViewRepo.getGroupTeams).not.toHaveBeenCalled();
   });
 
-  it('caches the built result under fullGridData_{year}_{group} with a 300s TTL (#399)', async () => {
+  it('caches the built result under fullGridData_{year}_{group} for an hour (#399)', async () => {
     mockGameRepo.getAllTournamentDetails.mockResolvedValue({
       teams: TEAMS,
       allGames: [],
@@ -687,7 +688,8 @@ describe('buildFullGridData', () => {
     expect(cacheSet).toHaveBeenCalledWith(
       'fullGridData_2024_Test',
       result,
-      300,
+      3600,
+      0,
     );
   });
 
@@ -1368,10 +1370,10 @@ describe('normalizeAndValidateEntryPicks', () => {
 
   // 12 ordinary (non-FF) teams so individual tests can pick any 10 valid sIDs.
   const teamsFor = (sIDs) =>
-    sIDs.map((sID) => ({
+    sIDs.map((sID, i) => ({
       sID,
       nameNick: `Team ${sID}`,
-      seed: 1,
+      seed: i + 1,
       regionName: 'East',
       isFFDoc: false,
     }));
@@ -1400,6 +1402,46 @@ describe('normalizeAndValidateEntryPicks', () => {
     await expect(
       normalizeAndValidateEntryPicks(picks, 2024, 'Test'),
     ).resolves.toEqual(picks);
+  });
+
+  // Seeds by sID: 101 is a 1 seed through 110 a 10 seed, 111 an 11, 999 a 12.
+  const seeded = (seeds) => {
+    const sIDs = seeds.map((_, i) => 201 + i);
+    mockGameRepo.getAllTournamentDetails.mockResolvedValue({
+      teams: sIDs.map((sID, i) => ({
+        sID,
+        nameNick: `Team ${sID}`,
+        seed: seeds[i],
+        regionName: 'East',
+        isFFDoc: false,
+      })),
+      allGames: [],
+      regions: [{ regionName: 'East' }],
+    });
+    return normalizeAndValidateEntryPicks(sIDs, 2024, 'Test');
+  };
+
+  it.each([
+    ['four 1 seeds', [1, 1, 1, 1, 5, 6, 7, 8, 9, 10], /only one 1 seed/],
+    ['two 1 seeds', [1, 1, 3, 4, 5, 6, 7, 8, 9, 10], /only one 1 seed/],
+    ['three 1 or 2 seeds', [1, 2, 2, 4, 5, 6, 7, 8, 9, 10], /at most 2 teams/],
+    ['no team seeded 10 or lower', [1, 2, 3, 4, 5, 6, 7, 8, 9, 9], /at most 9/],
+  ])('rejects a lineup with %s', async (_name, seeds, message) => {
+    await expect(seeded(seeds)).rejects.toThrow(message);
+  });
+
+  it.each([
+    ['one of each seed', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
+    [
+      'skipped seeds, submitted out of order',
+      [16, 4, 1, 12, 5, 6, 16, 8, 9, 10],
+    ],
+    [
+      'every seed lower than required',
+      [16, 16, 16, 16, 15, 15, 15, 15, 14, 14],
+    ],
+  ])('accepts %s', async (_name, seeds) => {
+    await expect(seeded(seeds)).resolves.toHaveLength(10);
   });
 
   it('rejects fewer than 10 picks before any team lookup', async () => {
@@ -1445,10 +1487,10 @@ describe('validateEntryPicks', () => {
     const mockViewRepo = { getGroupTeams: vi.fn().mockResolvedValue([]) };
     const mockGameRepo = {
       getAllTournamentDetails: vi.fn().mockResolvedValue({
-        teams: [101, 102, 103].map((sID) => ({
+        teams: [101, 102, 103].map((sID, i) => ({
           sID,
           nameNick: `Team ${sID}`,
-          seed: 1,
+          seed: i + 1,
           regionName: 'East',
           isFFDoc: false,
         })),
@@ -1473,5 +1515,50 @@ describe('validateEntryPicks', () => {
     await expect(
       validateEntryPicks([101, 555, 103], 2024, 'Test'),
     ).rejects.toThrow(/Pick 2 is not a valid team/i);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Small team logos on the public pages
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('public page builders use the small team logos', () => {
+  const logoUrl = 'https://a.espncdn.com/i/teamlogos/ncaa/500/150.png';
+  const details = {
+    activeGames: [],
+    allGames: [],
+    regions: [],
+    teams: TEAMS.map((t) => ({ ...t, logoUrl })),
+  };
+
+  beforeEach(() => {
+    setRepositories(
+      {
+        getGroupTeams: vi.fn().mockResolvedValue([]),
+      },
+      {
+        getAllTournamentDetails: vi.fn().mockResolvedValue(details),
+        getAllYearsForGroup: vi.fn().mockResolvedValue([]),
+      },
+      {},
+    );
+  });
+
+  it('buildFullGridData returns resized logo URLs', async () => {
+    const { allTeamsWithPickCounts } = await buildFullGridData('g', thisYear);
+
+    expect(allTeamsWithPickCounts).toHaveLength(TEAMS.length);
+    for (const team of allTeamsWithPickCounts) {
+      expect(team.logoUrl).toContain('/combiner/');
+    }
+  });
+
+  it('buildGameViewData returns resized logo URLs', async () => {
+    const { allTeamsRaw } = await buildGameViewData('g', thisYear);
+
+    expect(allTeamsRaw).toHaveLength(TEAMS.length);
+    for (const team of allTeamsRaw) {
+      expect(team.logoUrl).toContain('/combiner/');
+    }
   });
 });

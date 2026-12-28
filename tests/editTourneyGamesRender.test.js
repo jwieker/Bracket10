@@ -69,7 +69,7 @@ describe('editTourneyGames.ejs play-in (First Four) slot rendering', () => {
       /<option\s+value="1-1-16-"\s+selected data-play-in="true">/,
     );
     expect(html).toContain(
-      'Play-in winner: Alcorn State / Fairleigh Dickinson',
+      'Opening Round winner: Alcorn State / Fairleigh Dickinson',
     );
   });
 
@@ -83,7 +83,7 @@ describe('editTourneyGames.ejs play-in (First Four) slot rendering', () => {
     expect(html).toMatch(
       /<option\s+value="1-1-16-"\s+selected data-play-in="true">/,
     );
-    expect(html).toContain('Play-in winner (unresolved)');
+    expect(html).toContain('Opening Round winner (unresolved)');
   });
 
   test('the play-in placeholder value is excluded from the client duplicate-selection check', () => {

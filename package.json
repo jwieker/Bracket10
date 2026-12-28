@@ -18,8 +18,11 @@
     "test:e2e-v3": "FIRESTORE_EMULATOR_HOST=${FIRESTORE_EMULATOR_HOST:-localhost:8085} GCP_PROJECT_ID=${GCP_PROJECT_ID:-local-dev} vitest run tests/e2e-v3.live.test.js",
     "test:live-e2e-v4": "EMAIL_GROUP=E2E-V4 LIVE_E2E=true vitest run tests/e2e-v4.live.test.js",
     "test:e2e-v4": "EMAIL_GROUP=E2E-V4 FIRESTORE_EMULATOR_HOST=${FIRESTORE_EMULATOR_HOST:-localhost:8085} GCP_PROJECT_ID=${GCP_PROJECT_ID:-local-dev} vitest run tests/e2e-v4.live.test.js",
+    "test:e2e-targeted": "FIRESTORE_EMULATOR_HOST=${FIRESTORE_EMULATOR_HOST:-localhost:8085} GCP_PROJECT_ID=${GCP_PROJECT_ID:-local-dev} vitest run tests/targeted-updates.live.test.js",
+    "test:e2e-2027": "FIRESTORE_EMULATOR_HOST=${FIRESTORE_EMULATOR_HOST:-localhost:8085} GCP_PROJECT_ID=${GCP_PROJECT_ID:-local-dev} vitest run tests/e2e-2027.live.test.js",
+    "test:live-e2e-2027": "LIVE_E2E=true vitest run tests/e2e-2027.live.test.js",
     "test:targeted-updates": "LIVE_E2E=true vitest run tests/targeted-updates.live.test.js",
-    "preview-public": "git archive HEAD | tar -t --exclude=docs/private --exclude=scripts/private --exclude=ai_private --exclude=docs/plans --exclude=product-backlog --exclude=.claude --exclude=.skills --exclude=scripts/sync-public.sh | sort",
+    "preview-public": "git archive HEAD | tar -t --exclude=docs/private --exclude=scripts/private --exclude=ai_private --exclude=public/private --exclude=tests/private --exclude=docs/plans --exclude=product-backlog --exclude=.claude --exclude=.skills --exclude=scripts/sync-public.sh | sort",
     "preview-public-branch": "bash scripts/private/preview-public-branch.sh",
     "prepare": "husky"
   },
@@ -72,8 +75,7 @@
     "express": "^5.1.0",
     "express-session": "^1.19.0",
     "google-auth-library": "^10.9.0",
-    "ipaddr.js": "^2.4.0",
-    "p-limit": "^7.3.0"
+    "ipaddr.js": "^2.4.0"
   },
   "overrides": {
     "@tootallnate/once": "3.0.1",

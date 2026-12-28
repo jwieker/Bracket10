@@ -1,7 +1,6 @@
 import {
   getTournamentData,
   getBudgetStatus,
-  triggerProductionDeploy,
   getCloudConsoleLinks,
 } from '../services/index.js';
 import { thisYear } from '../config/app.js';
@@ -99,14 +98,6 @@ const adminCloudBudgetRefresh = controllerWrapper(async (_req, res) => {
   res.json(budget);
 }, 'adminCloudBudgetRefresh');
 
-const adminCloudDeploy = controllerWrapper(async (_req, res) => {
-  const result = await triggerProductionDeploy();
-  if (!result.ok) {
-    return res.status(500).json(result);
-  }
-  res.json(result);
-}, 'adminCloudDeploy');
-
 export {
   adminDashboard,
   adminTournamentPage,
@@ -115,6 +106,5 @@ export {
   adminSystemPage,
   adminCloudPage,
   adminCloudBudgetRefresh,
-  adminCloudDeploy,
   changeYear,
 };

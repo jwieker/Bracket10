@@ -1,5 +1,10 @@
 import pointsRoutes from '../src/routes/pointsRoutes.js';
-import { createEntryLimiter } from '../src/routes/viewRoutes.js';
+import { dailyCap } from '../src/middleware/rateLimit.js';
+import viewRoutes, {
+  createEntryLimiter,
+  dailyIpEntryLimiter,
+  dailyIpCap,
+} from '../src/routes/viewRoutes.js';
 
 // firestoreRateLimit returns an opaque middleware, and tests/firestoreRateLimit
 // .test.js feeds it keyGenerators it wrote itself, so nothing exercises the
@@ -46,6 +51,7 @@ describe.each([
     () => limiterMountedOn(pointsRoutes, 'get', '/auth/google/start'),
   ],
   ['createEntry limiter', 'createEntry', () => createEntryLimiter],
+  ['daily per-visitor entry cap', 'entryDay', () => dailyIpCap],
 ])('%s keyGenerator', (_label, prefix, getLimiter) => {
   const keyFor = (ip) =>
     optionsByLimiter.get(getLimiter()).keyGenerator({ ip });
@@ -67,3 +73,36 @@ describe.each([
     expect(keyFor(undefined)).toBe(`${prefix}:unknown`);
   });
 });
+
+describe('daily per-visitor sign-up cap', () => {
+  test('allows 40 a day', () => {
+    expect(optionsByLimiter.get(dailyIpCap)).toMatchObject({
+      windowMs: 24 * 60 * 60 * 1000,
+      max: 40,
+    });
+  });
+
+  test('runs on POST /entryVerify after the per-minute limiter', () => {
+    const handlers = viewRoutes.stack
+      .find((l) => l.route?.path === '/entryVerify')
+      .route.stack.map((l) => l.handle);
+    expect(handlers.indexOf(dailyIpEntryLimiter)).toBe(
+      handlers.indexOf(createEntryLimiter) + 1,
+    );
+  });
+
+  test('skips a signed-in admin', () => {
+    const next = vi.fn();
+    dailyIpEntryLimiter({ session: { siteAdmin: true } }, {}, next);
+    expect(next).toHaveBeenCalledOnce();
+  });
+});
+
+test.each(['1,000', '1e-3', '0', '-5', ''])(
+  'a daily cap of "%s" falls back to the default',
+  (value) => {
+    vi.stubEnv('ENTRY_DAILY_LIMIT', value);
+    expect(dailyCap('ENTRY_DAILY_LIMIT', 1000)).toBe(1000);
+    vi.unstubAllEnvs();
+  },
+);

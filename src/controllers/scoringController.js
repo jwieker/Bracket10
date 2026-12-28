@@ -9,7 +9,7 @@ function buildScoringRows() {
   const rows = [];
   let prevRoundPoints = null;
 
-  // Rounds 1..6 are the scoring rounds. Round 0 (First Four) awards nothing and
+  // Rounds 1..6 are the scoring rounds. Round 0 (Opening Round) awards nothing and
   // is called out separately in the view.
   for (let round = 1; round <= 6; round++) {
     const cfg = TOURNAMENT_ROUNDS[round];
@@ -40,7 +40,7 @@ const SCHEMES = [
     body:
       "The simplest rule: whoever's teams win the most games wins. It's easy to " +
       'explain, but a national champion (6 wins) is worth the same as six teams ' +
-      'that each win a single opening game. Depth counts for nothing, and the ' +
+      'that each win a single first-round game. Depth counts for nothing, and the ' +
       'standings bunch up into a wall of ties.',
   },
   {

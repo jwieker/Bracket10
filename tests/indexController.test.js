@@ -4,11 +4,13 @@ import { describe, expect, test, vi, afterEach } from 'vitest';
 import { index, resolveHomeState } from '../src/controllers/indexController.js';
 import { safeJsonForScript } from '../src/utils/htmlSafe.js';
 import {
+  refreshSeason,
   thisYear,
   bracketLaunchDate,
   tourneyStartDate,
   TOURNAMENT_ROUNDS,
 } from '../src/config/app.js';
+import { HOME_SAMPLE } from '../src/config/season.js';
 
 function mockRes() {
   return {
@@ -45,6 +47,15 @@ function stateAt(at) {
 const MINUTE = 60 * 1000;
 
 describe('indexController - index', () => {
+  test('leaves the current year out of past brackets while it is hidden', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(tourneyStartDate.getTime() - MINUTE));
+
+    const { archiveYears } = await renderData();
+    expect(archiveYears.at(0)).toBe(thisYear - 1);
+  });
+
   test('renders index with state "test" in test environment', async () => {
     const req = mockReq();
     const res = mockRes();
@@ -110,9 +121,9 @@ describe('indexController - index', () => {
       const model = await renderData({ preview: 'comingsoon' });
       expect(model.launchDateLabel).toBe('Sunday, March 14');
       const html = renderIndex({ ...model, thisYear: 2027 });
-      expect(html).toContain('Next Pool Opens Sunday, March 14');
-      expect(html).toContain('Brackets for 2027 open Sunday, March 14.');
-      expect(html).toContain('Top 2027 Bracket');
+      expect(html).toContain('2027 picks open Sunday, March 14.');
+      // The sample lineup is 2026's, so its label must not roll over.
+      expect(html).toContain('Top 2026 Bracket');
       expect(html).not.toContain('Sunday, March 15');
     } finally {
       bracketLaunchDate.setTime(original);
@@ -148,19 +159,29 @@ describe('index controller view model', () => {
     const { ladder } = await renderData();
     expect(ladder.map((r) => r.roundPoints)).toEqual([2, 3, 5, 9, 17, 33]);
     expect(ladder.map((r) => r.cumulative)).toEqual([2, 5, 10, 19, 36, 69]);
-    expect(ladder.at(-1).barWidth).toBe(100);
-    expect(ladder.every((r) => r.barWidth > 0 && r.barWidth <= 100)).toBe(true);
   });
 
-  test('offers five archive years ending at the current one', async () => {
+  test('offers the years from 2025 to the current one', async () => {
     const { archiveYears } = await renderData();
-    expect(archiveYears).toEqual([
-      thisYear,
-      thisYear - 1,
-      thisYear - 2,
-      thisYear - 3,
-      thisYear - 4,
-    ]);
+    expect(archiveYears.at(0)).toBe(thisYear);
+    expect(archiveYears.at(-1)).toBe(Math.max(2025, thisYear - 4));
+  });
+
+  test('caps the archive years at five', async () => {
+    try {
+      // Tests pin one season, so step outside test mode to reach 2030.
+      vi.stubEnv('NODE_ENV', 'production');
+      // After the 2030 first round, so that year is viewable too.
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2030-04-15T12:00:00Z'));
+      refreshSeason();
+      const { archiveYears } = await renderData();
+      expect(archiveYears).toEqual([2030, 2029, 2028, 2027, 2026]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      refreshSeason();
+    }
   });
 
   test('passes the comparison stats', async () => {
@@ -170,7 +191,6 @@ describe('index controller view model', () => {
       shallow: 6,
       deepLabel: 'Final Four',
       shallowTeams: 3,
-      ratio: 6,
     });
   });
 
@@ -209,16 +229,16 @@ function renderIndex(overrides = {}) {
       error: false,
       createError: false,
       thisYear,
+      sample: HOME_SAMPLE,
       launchDateLabel: 'Sunday, March 15',
       currentPath: '/',
       archiveYears: [thisYear, thisYear - 1, thisYear - 2],
       ladder: [
-        { name: 'First Round', roundPoints: 2, cumulative: 2, barWidth: 6 },
+        { name: 'First Round', roundPoints: 2, cumulative: 2 },
         {
           name: 'Championship',
           roundPoints: 33,
           cumulative: 69,
-          barWidth: 100,
         },
       ],
       compare: {
@@ -226,7 +246,6 @@ function renderIndex(overrides = {}) {
         shallow: 6,
         deepLabel: 'Final Four',
         shallowTeams: 3,
-        ratio: 6,
       },
       userEmail: undefined,
       appHost: '',
@@ -269,10 +288,14 @@ describe('index.ejs template rendering', () => {
       const years = [...pickers[0][1].matchAll(/<option value="(\d+)"/g)].map(
         (match) => Number(match[1]),
       );
+      const offered = Array.from(
+        { length: thisYear - 2025 + 1 },
+        (_, i) => thisYear - i,
+      ).slice(0, 5);
       expect(years).toEqual(
         layout === 'comingsoon'
-          ? [thisYear - 1, thisYear - 2, thisYear - 3, thisYear - 4]
-          : [thisYear, thisYear - 1, thisYear - 2, thisYear - 3, thisYear - 4],
+          ? offered.filter((year) => year < thisYear)
+          : offered,
       );
       if (layout === 'comingsoon') {
         expect(html.match(/<form action="\/gameView"/g)).toHaveLength(1);
@@ -284,8 +307,19 @@ describe('index.ejs template rendering', () => {
     const html = renderIndex();
     expect(html).toContain('First Round');
     expect(html).toContain('69 pts');
-    expect(html).toContain('width: 100%;');
   });
+
+  test.each([
+    ['comingsoon', 'Sign in to view your picks'],
+    ['registration', 'Sign in to view and edit your picks'],
+    ['tournament', 'Sign in to view your picks'],
+  ])(
+    '%s layout words the sign-in prompt for what it allows',
+    (layout, text) => {
+      const html = renderIndex({ layout });
+      expect(html).toContain(`Already entered? ${text}</span>`);
+    },
+  );
 
   test('the dev preview switcher only renders when preview is on', () => {
     expect(renderIndex({ preview: false })).not.toContain('/?preview=');
@@ -338,10 +372,12 @@ describe('index.ejs template rendering', () => {
       TOURNAMENT_ROUNDS[5].name = 'Semifinals';
       const model = await renderData();
       const html = renderIndex(model);
-      expect(html).toContain('<strong>3x</strong> as many points');
-      expect(html).toContain('One Team in Semifinals');
-      expect(html).toContain('3 Teams Winning Once');
-      expect(html).not.toContain('<strong>6x</strong>');
+      expect(html).toContain(
+        `wins through the Semifinals scores ${model.compare.deep} points`,
+      );
+      expect(html).toContain(
+        '3 teams that each win one game score a combined 12.',
+      );
     } finally {
       TOURNAMENT_ROUNDS[1].roundPoints = firstRound;
       TOURNAMENT_ROUNDS[5].name = deepLabel;
@@ -355,12 +391,9 @@ describe('index.ejs template rendering', () => {
         shallow: 7,
         deepLabel: 'Final Four',
         shallowTeams: 3,
-        ratio: 6,
       },
     });
-    expect(html).toContain('<div class="b2-stat-number">42</div>');
-    expect(html).toContain(
-      '<div class="b2-stat-number" style="color: var(--b2-text-muted);">7</div>',
-    );
+    expect(html).toContain('scores 42 points,');
+    expect(html).toContain('score a combined 7.');
   });
 });

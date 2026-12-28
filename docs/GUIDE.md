@@ -1,6 +1,6 @@
 ---
 tags: [guide, entry-point]
-updated: 2026-09-24
+updated: 2026-12-27
 ---
 
 # AI Code Assistant Guidance
@@ -23,11 +23,12 @@ Entry point for AI assistants. Read this first, then load files relevant to your
 | End-to-end request flows (user/admin/poll), access tiers | `docs/architecture/request-flows.md` |
 | Points, Playground, game undo | `docs/features/complex-features.md` |
 | ESPN polling runtime | `docs/features/espn-polling.md` |
-| Email workflow (Gmail MCP) | `docs/features/email-workflow.md` |
+| Email: automatic confirmation, Gmail drafts | `docs/features/email-workflow.md` |
 | AI assistant setup, portability, instruction maintenance | `docs/development/ai-onboarding.md` |
 | Code style, contributing guidelines | `CONTRIBUTING.md` |
 | Reviewing or fixing an existing PR | `docs/development/reviewing-prs.md` |
 | Writing a test — which tier it belongs in, data-safety rules | `tests/README.md` |
+| Scoring or max-points changes: hand-worked scenarios | `docs/development/scoring-tests.md` |
 | Dependency updates | `docs/development/npm-updates.md` |
 | ESPN setup, historical imports | `docs/tournament/espn-setup.md` |
 | ESPN API structure, import strategy | `docs/tournament/espn-api-notes.md` |
@@ -50,40 +51,16 @@ npm test                   # Leave LIVE_E2E unset
 
 To run the app, follow the emulator or self-hosting setup in `README.md`.
 
-## Directory Structure
-
-* `/src` - Application source
-    * `/config` - App config (Firestore, ESPN maps)
-    * `/controllers` - HTTP request handlers
-    * `/middleware` - Express middleware (auth, rate limits, security)
-    * `/repositories` - Database access layer (Firestore) — all classes in `hierarchicalRepository.js`, consumed as singletons from `index.js`
-    * `/routes` - API routes
-    * `/services` - Business logic
-    * `/types` - Shared JSDoc typedefs
-    * `/utils` - Utility functions (caching, errors, logging)
-* `/views` - Server-rendered EJS templates
-    * `/partials` - Shared UI fragments
-* `/public` - Static assets (CSS, client JS, PWA icons)
-* `/jobs` - ESPN polling Cloud Run Job (`espn-poll.js`); shares `src/services/pollService.js`
-* `/data/seed` - Prod-shaped fixtures for tests and emulator seeding
-* `/tests` - Vitest test suite (see `tests/README.md` for the three tiers)
-* `/scripts` - Maintenance, data migration, and public-sync tooling
-
 ## Architecture & Layers
 
-Standard MVC pattern:
+The component map is in [`architecture/overview.md`](./architecture/overview.md).
+
 * **Routes**: Map endpoints to handlers.
 * **Controllers**: Parse inputs, handle responses, wrap handlers.
 * **Services**: Core business logic, workflows, and transaction checks.
 * **Repositories**: Firestore CRUD and atomic queries.
 
 **Layer Precision**: Be exact about layer names. Do not refer to controller functions as service or repository methods.
-
-## Key Stack
-
-* **Backend**: Node.js, Express, Firestore
-* **Frontend**: EJS, Bootstrap, jQuery, local TTL caching
-* **Security**: Per-request nonce CSP (`strict-dynamic`, no `unsafe-inline` for scripts, `base-uri 'self'`), Referrer-Policy, fixed-window rate limits (in-memory + Firestore-backed global), Google OAuth state checks
 
 ## AI Tool Configuration
 

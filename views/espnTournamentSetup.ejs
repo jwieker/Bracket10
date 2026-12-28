@@ -4,6 +4,12 @@
 <head>
     <%- include('partials/admin-header') %>
         <title>Create from ESPN — Admin</title>
+        <style>
+            #setupSteps { display: flex; gap: 0.5rem; list-style: none; padding: 0; }
+            #setupSteps li { flex: 1; border-top: 4px solid var(--border-strong); padding-top: 0.5rem; color: var(--text-muted); font-size: 0.875rem; }
+            #setupSteps li.is-done { border-color: var(--primary-color); }
+            #setupSteps li.is-current { border-color: var(--primary-color); color: var(--text-main); font-weight: 700; }
+        </style>
 </head>
 
 <% const adminSection='tournament' ; %>
@@ -14,99 +20,173 @@
             <div class="container-xl pt-1 pb-5" id="espnSetupCont">
                 <h1 class="h3 mb-3">Create <%= year %> Bracket from ESPN</h1>
 
-                <!-- ── 1. Configure ─────────────────────────────────────────── -->
-                <div class="card mb-3" id="configCard">
-                    <div class="card-body">
-                        <h2 class="h5">1. Configure</h2>
-                        <div class="row g-2 align-items-end mb-3">
-                            <div class="col-auto">
-                                <label class="form-label" for="espnYear">Year</label>
-                                <input type="number" class="form-control" id="espnYear" value="<%= year %>" min="1980">
+                <ol id="setupSteps">
+                    <li data-step="1">1. Get ready</li>
+                    <li data-step="2">2. Fix teams</li>
+                    <li data-step="3">3. Check bracket</li>
+                    <li data-step="4">4. Go live</li>
+                </ol>
+
+                <!-- ── 1. Get ready ─────────────────────────────────────────── -->
+                <section class="card mb-3 setup-panel" data-panel="1">
+                    <div class="card-body" id="configCard">
+                        <h2 class="h5">Get the bracket from ESPN</h2>
+                        <% const found = locals.existing || {}; %>
+                        <% if (locals.bracketExists && found.hasGames) { %>
+                            <div class="alert alert-warning">A <%= year %> bracket already exists, so it can't be created again. <a href="/admin/tournament?year=<%= year %>">Open it</a>.</div>
+                        <% } else if (locals.bracketExists) { %>
+                            <% const leftovers = [[found.hasParent, 'a tournament record'], [found.hasRegions, 'regions'], [found.hasSchoolRecords, 'team records'], [found.hasEntries, 'entries (deleted ones count too)']].filter(([has]) => has).map(([, label]) => label); %>
+                            <div class="alert alert-warning">
+                                There is no <%= year %> bracket, but <%= year %> still has leftover data: <%= leftovers.join(', ') %>. Clear it before creating.
+                                <% if (found.hasEntries) { %>
+                                    <div class="mt-1">Entries: delete them under <a href="/admin/entries?year=<%= year %>">Entries</a>, then delete them permanently under Recently Deleted.</div>
+                                <% } %>
+                                <% if (found.hasParent || found.hasRegions || found.hasSchoolRecords) { %>
+                                    <button type="button" class="btn btn-sm btn-outline-danger mt-2" id="clearLeftoversBtn">Delete leftover <%= year %> setup data</button>
+                                <% } %>
                             </div>
+                        <% } else { %>
+                            <p class="text-muted">Nothing is saved until you press Create in step 3.</p>
+                        <% } %>
+
+                        <div class="mb-3">
+                            <label class="form-label" for="playInTotal">Opening Round games</label>
+                            <input type="number" class="form-control w-auto" id="playInTotal" min="1" max="16" value="<%= locals.dates ? locals.dates.playIns.reduce((sum, p) => sum + p.count, 0) : 12 %>">
+                            <div class="form-text">Split across the Opening Round dates. Change a single date's count under the dates.</div>
                         </div>
 
-                        <label class="form-label">First Four dates &amp; daily play-in counts</label>
-                        <div id="playInRows"></div>
-                        <button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="addPlayInRow">+ Add
-                            date</button>
+                        <details class="mb-3" <%= locals.dates ? '' : 'open' %>>
+                            <summary>
+                                <% if (locals.dates) { %>
+                                    <% const day = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); %>
+                                    Dates are filled in: Opening Round <%= locals.dates.playIns.map((p) => day(p.date)).join(' and ') %>, Round 1 <%= locals.dates.r1.map(day).join(' and ') %>. Change them
+                                <% } else { %>
+                                    Enter the dates
+                                <% } %>
+                            </summary>
+                            <div class="mt-3">
+                                <div class="row g-2 align-items-end mb-3">
+                                    <div class="col-auto">
+                                        <label class="form-label" for="espnYear">Year</label>
+                                        <input type="number" class="form-control" id="espnYear" value="<%= year %>" min="1980">
+                                    </div>
+                                </div>
 
-                        <div class="row g-2 mt-3">
-                            <div class="col-auto">
-                                <label class="form-label" for="r1Date1">1st Round date 1</label>
-                                <input type="date" class="form-control" id="r1Date1">
-                            </div>
-                            <div class="col-auto">
-                                <label class="form-label" for="r1Date2">1st Round date 2</label>
-                                <input type="date" class="form-control" id="r1Date2">
-                            </div>
-                        </div>
+                                <label class="form-label">Opening Round dates &amp; daily game counts</label>
+                                <div id="playInRows"></div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="addPlayInRow">+ Add date</button>
 
-                        <div class="form-check mt-3">
+                                <div class="row g-2 mt-3">
+                                    <div class="col-auto">
+                                        <label class="form-label" for="r1Date1">1st Round date 1</label>
+                                        <input type="date" class="form-control" id="r1Date1">
+                                    </div>
+                                    <div class="col-auto">
+                                        <label class="form-label" for="r1Date2">1st Round date 2</label>
+                                        <input type="date" class="form-control" id="r1Date2">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
+                        <div class="form-check mb-3">
                             <input class="form-check-input" type="checkbox" id="ignoreResolvedPlayIns">
                             <label class="form-check-label" for="ignoreResolvedPlayIns">
-                                Ignore resolved play-in results (test mode)
+                                Ignore resolved Opening Round results (test mode)
                             </label>
                             <div class="form-text">
-                                Check this when testing historical dates to replace known play-in
-                                winners with unresolved “Play-in winner: A / B” slots.
-                                Applies to both Preview and Create; results are not imported.
+                                For testing with past dates: known Opening Round winners show as unresolved.
+                                Results are not imported.
                             </div>
                         </div>
 
-                        <fieldset class="mt-3">
-                            <legend class="h6">Final Four pairings</legend>
-                            <div class="row g-2">
-                                <% bracketRegions.forEach((region, position) => { %>
-                                    <div class="col-12 col-md-6 col-lg-3">
-                                        <label class="form-label" for="regionSlot<%= position %>">Semifinal <%= Math.floor(position / 2) + 1 %>, region <%= position % 2 + 1 %></label>
-                                        <select class="form-select region-order" id="regionSlot<%= position %>" data-previous-value="<%= region.regionID %>">
-                                            <% bracketRegions.forEach(option => { %>
-                                                <option value="<%= option.regionID %>" <%- Number(option.regionID) === Number(region.regionID) ? 'selected' : '' %>><%= option.regionName %></option>
-                                            <% }); %>
-                                        </select>
-                                    </div>
-                                <% }); %>
-                            </div>
-                        </fieldset>
-
-                        <button type="button" class="btn btn-primary mt-3" id="previewBtn">Fetch &amp; Preview</button>
+                        <button type="button" class="btn btn-primary" id="previewBtn" <%= locals.bracketExists ? 'disabled' : '' %>>Get the bracket from ESPN</button>
+                        <div id="fetchError" class="text-danger mt-2" role="alert"></div>
                     </div>
-                </div>
+                </section>
 
-                <!-- ── 2/3. Preview + Resolve exceptions ────────────────────── -->
-                <div class="card mb-3 d-none" id="previewCard">
+                <!-- ── 2. Fix teams ─────────────────────────────────────────── -->
+                <section class="card mb-3 setup-panel d-none" data-panel="2">
                     <div class="card-body">
-                        <h2 class="h5">2. Preview</h2>
+                        <h2 class="h5" id="matchSummary"></h2>
                         <div id="fetchSummary" class="mb-2 small text-muted"></div>
+                        <ul class="list-group mb-3" id="unmatchedTeams"></ul>
                         <div id="diagnostics" class="mb-2"></div>
-                        <div id="infoDiagnostics" class="mb-2 small text-muted"></div>
-                        <div id="regionPreview" class="row g-3"></div>
+                        <details class="mb-3 small text-muted d-none" id="infoWrap">
+                            <summary>ESPN events left out, and notes</summary>
+                            <div id="infoDiagnostics"></div>
+                        </details>
+                        <button type="button" class="btn btn-outline-secondary" data-go="1">Back</button>
+                        <button type="button" class="btn btn-outline-primary" id="recheckBtn">Check ESPN again</button>
+                        <button type="button" class="btn btn-primary" id="toBracketBtn" disabled>Continue to bracket</button>
                     </div>
-                </div>
+                </section>
 
-                <!-- ── 4. Confirm pairings ───────────────────────────────────── -->
-                <div class="card mb-3 d-none" id="pairingCard">
+                <!-- ── 3. Check bracket ─────────────────────────────────────── -->
+                <section class="card mb-3 setup-panel d-none" data-panel="3">
                     <div class="card-body">
-                        <h2 class="h5">4. Confirm semifinal pairings</h2>
-                        <p class="mb-2" id="pairingSummary"></p>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="confirmPairings">
-                            <label class="form-check-label" for="confirmPairings">
-                                I confirm this year's semifinal pairings are correct.
-                            </label>
+                    <div class="row g-3 mb-3" id="regionPreview"></div>
+                    <div class="card mb-3" id="pairingCard">
+                        <div class="card-body">
+                            <fieldset>
+                                <legend class="h5">Who meets in the Final Four?</legend>
+                                <div class="row g-2">
+                                    <% bracketRegions.forEach((region, position) => { %>
+                                        <div class="col-12 col-md-6 col-lg-3">
+                                            <label class="form-label" for="regionSlot<%= position %>">Semifinal <%= Math.floor(position / 2) + 1 %>, region <%= position % 2 + 1 %></label>
+                                            <select class="form-select region-order" id="regionSlot<%= position %>" data-previous-value="<%= region.regionID %>">
+                                                <% bracketRegions.forEach(option => { %>
+                                                    <option value="<%= option.regionID %>" <%- Number(option.regionID) === Number(region.regionID) ? 'selected' : '' %>><%= option.regionName %></option>
+                                                <% }); %>
+                                            </select>
+                                        </div>
+                                    <% }); %>
+                                </div>
+                            </fieldset>
+                            <p class="my-2" id="pairingSummary"></p>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="confirmPairings">
+                                <label class="form-check-label" for="confirmPairings">These pairings match the official bracket.</label>
+                            </div>
                         </div>
                     </div>
-                </div>
+                    <button type="button" class="btn btn-outline-secondary" data-go="2">Back</button>
+                    <button type="button" class="btn btn-success" id="createBtn" disabled>Create <%= year %> bracket</button>
+                    <div id="createResult" class="mt-2" role="alert"></div>
+                    </div>
+                </section>
 
-                <!-- ── 5. Create ─────────────────────────────────────────────── -->
-                <button type="button" class="btn btn-success d-none" id="createBtn" disabled>Create Tournament</button>
-                <div id="createResult" class="mt-2"></div>
+                <!-- ── 4. Go live ───────────────────────────────────────────── -->
+                <section class="card mb-3 setup-panel d-none" data-panel="4">
+                    <div class="card-body">
+                        <h2 class="h5" id="createdSummary">Bracket created</h2>
+                        <p class="text-muted">These happen outside this page.</p>
+                        <ul class="list-group mb-3">
+                            <li class="list-group-item d-flex justify-content-between gap-2">
+                                <span>Site shows <%= year %><br><small class="text-muted">Switches by itself on November 1 (now <%= locals.siteYear %>)</small></span>
+                                <% if (locals.siteYear === year) { %>
+                                    <span class="badge text-bg-success align-self-center">Done</span>
+                                <% } else { %>
+                                    <span class="badge text-bg-warning align-self-center">Not yet</span>
+                                <% } %>
+                            </li>
+                            <li class="list-group-item d-flex justify-content-between gap-2">
+                                <span>Polling is scheduled<br><small class="text-muted">Game-day timers in Cloud Scheduler (docs/tournament/espn-setup.md)</small></span>
+                                <span class="badge text-bg-secondary align-self-center">Check by hand</span>
+                            </li>
+                        </ul>
+                        <a class="btn btn-primary" href="/admin/tournament?year=<%= year %>">Open tournament</a>
+                    </div>
+                </section>
             </div>
 
             <script nonce="<%= cspNonce %>">
                 (function () {
                     const csrfToken = '<%= csrfToken %>';
                     const bracketRegionNames = <%- safeJson(Object.fromEntries((bracketRegions || []).map(r => [r.regionID, r.regionName]))) %>;
+                    const schools = <%- safeJson(locals.schools || []) %>;
+                    const defaultDates = <%- safeJson(locals.dates || null) %>;
+                    const byId = (id) => document.getElementById(id);
 
                     const makeSpan = (cls, text) => {
                         const s = document.createElement('span');
@@ -114,19 +194,60 @@
                         s.textContent = text;
                         return s;
                     };
+                    const makeEl = (tag, cls, text) => {
+                        const el = document.createElement(tag);
+                        if (cls) el.className = cls;
+                        if (text !== undefined) el.textContent = text;
+                        return el;
+                    };
+                    const postJson = async (url, body) => {
+                        const response = await fetch(url, {
+                            method: 'POST',
+                            headers: { 'x-csrf-token': csrfToken, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                            body: JSON.stringify(body),
+                        });
+                        const data = await response.json();
+                        return { ok: response.ok, data, message: data.message || data.error };
+                    };
+
+                    // ── Steps ────────────────────────────────────────────────
+                    function showStep(step) {
+                        document.querySelectorAll('.setup-panel').forEach((panel) => {
+                            panel.classList.toggle('d-none', Number(panel.dataset.panel) !== step);
+                        });
+                        document.querySelectorAll('#setupSteps li').forEach((li) => {
+                            const n = Number(li.dataset.step);
+                            li.classList.toggle('is-done', n < step);
+                            li.classList.toggle('is-current', n === step);
+                            if (n === step) li.setAttribute('aria-current', 'step');
+                            else li.removeAttribute('aria-current');
+                        });
+                    }
+                    showStep(1);
+                    document.querySelectorAll('[data-go]').forEach((button) => {
+                        button.addEventListener('click', () => showStep(Number(button.dataset.go)));
+                    });
 
                     let lastReady = false;
                     let configVersion = 0;
                     function invalidatePreview() {
                         configVersion++;
                         lastReady = false;
-                        document.getElementById('confirmPairings').checked = false;
-                        document.getElementById('createBtn').disabled = true;
-                        document.getElementById('pairingCard').classList.add('d-none');
-                        document.getElementById('previewCard').classList.add('d-none');
+                        byId('confirmPairings').checked = false;
+                        byId('createBtn').disabled = true;
+                        byId('toBracketBtn').disabled = true;
                     }
-                    document.getElementById('configCard').addEventListener('input', invalidatePreview);
-                    document.getElementById('configCard').addEventListener('change', invalidatePreview);
+                    byId('configCard').addEventListener('input', invalidatePreview);
+                    byId('configCard').addEventListener('change', invalidatePreview);
+                    // The page is rendered per year (school list, existing-bracket check).
+                    byId('espnYear').addEventListener('change', (e) => {
+                        window.location.search = `?year=${encodeURIComponent(e.target.value)}`;
+                    });
+
+                    function renderPairings() {
+                        const names = [...document.querySelectorAll('.region-order')].map((s) => bracketRegionNames[s.value]);
+                        byId('pairingSummary').textContent = `Semifinal 1: ${names[0]} vs ${names[1]}. Semifinal 2: ${names[2]} vs ${names[3]}.`;
+                    }
                     document.querySelectorAll('.region-order').forEach((select) => {
                         select.addEventListener('change', () => {
                             const previousValue = select.dataset.previousValue;
@@ -137,6 +258,9 @@
                                 }
                             });
                             select.dataset.previousValue = select.value;
+                            byId('confirmPairings').checked = false;
+                            byId('createBtn').disabled = true;
+                            renderPairings();
                         });
                     });
 
@@ -160,7 +284,7 @@
                         countInput.type = 'number';
                         countInput.className = 'form-control play-in-count';
                         countInput.min = '1';
-                        countInput.max = '8';
+                        countInput.max = '16';
                         countInput.value = countVal ?? 2;
                         countCol.appendChild(countInput);
 
@@ -172,6 +296,7 @@
                         removeBtn.textContent = 'Remove';
                         removeBtn.addEventListener('click', () => {
                             row.remove();
+                            splitPlayIns();
                             updateR1DateDefaults();
                             invalidatePreview();
                         });
@@ -180,9 +305,32 @@
                         row.append(dateCol, countCol, removeCol);
                         playInRows.appendChild(row);
                     }
-                    document.getElementById('addPlayInRow').addEventListener('click', () => { addPlayInRow(); invalidatePreview(); });
-                    addPlayInRow();
-                    addPlayInRow();
+                    document.getElementById('addPlayInRow').addEventListener('click', () => { addPlayInRow(); splitPlayIns(); invalidatePreview(); });
+                    if (defaultDates) {
+                        defaultDates.playIns.forEach((p) => addPlayInRow(p.date, p.count));
+                        document.getElementById('r1Date1').value = defaultDates.r1[0];
+                        document.getElementById('r1Date2').value = defaultDates.r1[1];
+                    } else {
+                        addPlayInRow();
+                        addPlayInRow();
+                        splitPlayIns();
+                    }
+
+                    // The total and the per-date counts stay in step, whichever is edited.
+                    function splitPlayIns() {
+                        const total = Number(document.getElementById('playInTotal').value);
+                        const inputs = [...document.querySelectorAll('.play-in-count')];
+                        if (!total || inputs.length === 0) return;
+                        inputs.forEach((input, i) => {
+                            input.value = Math.floor(total / inputs.length) + (i < total % inputs.length ? 1 : 0);
+                        });
+                    }
+                    document.getElementById('playInTotal').addEventListener('input', splitPlayIns);
+                    playInRows.addEventListener('input', (e) => {
+                        if (!e.target.classList.contains('play-in-count')) return;
+                        document.getElementById('playInTotal').value = [...document.querySelectorAll('.play-in-count')]
+                            .reduce((sum, input) => sum + Number(input.value), 0);
+                    });
 
                     // Prefills R1 dates with the 2 days after the LAST configured play-in
                     // day — still freely editable, per the plan's admin-flow step 2.
@@ -216,7 +364,8 @@
                         document.querySelectorAll('.play-in-row').forEach((row) => {
                             const d = toYyyymmdd(row.querySelector('.play-in-date').value);
                             const c = Number(row.querySelector('.play-in-count').value);
-                            if (d) { playInDates.push(d); playInCounts.push(c); }
+                            // A small total can leave a date with no games; don't send it.
+                            if (d && c !== 0) { playInDates.push(d); playInCounts.push(c); }
                         });
                         const r1Dates = [toYyyymmdd(document.getElementById('r1Date1').value), toYyyymmdd(document.getElementById('r1Date2').value)].filter(Boolean);
                         return {
@@ -233,136 +382,223 @@
                     function renderDiagnostics(container, items, cls) {
                         container.replaceChildren();
                         if (!items || items.length === 0) return;
-                        const ul = document.createElement('ul');
-                        ul.className = 'mb-0';
-                        items.forEach((d) => {
-                            const li = document.createElement('li');
-                            li.className = cls;
-                            li.textContent = d.message;
-                            ul.appendChild(li);
-                        });
+                        const ul = makeEl('ul', 'mb-0');
+                        items.forEach((d) => ul.appendChild(makeEl('li', cls, d.message)));
                         container.appendChild(ul);
                     }
 
                     function renderRegionPreview(preview) {
-                        const container = document.getElementById('regionPreview');
+                        const container = byId('regionPreview');
                         container.replaceChildren();
                         if (!preview || !preview.regions) return;
                         preview.regions.forEach((region) => {
-                            const col = document.createElement('div');
-                            col.className = 'col-12 col-md-6 col-lg-3';
-                            const heading = document.createElement('h3');
-                            heading.className = 'h6';
-                            heading.textContent = bracketRegionNames[region.regionID] ?? `Region ${region.regionID}`;
-                            col.appendChild(heading);
-
-                            const list = document.createElement('ul');
-                            list.className = 'list-unstyled small';
+                            const col = makeEl('div', 'col-12 col-md-6 col-lg-3');
+                            col.appendChild(makeEl('h3', 'h6', bracketRegionNames[region.regionID] ?? `Region ${region.regionID}`));
                             region.games.forEach((game) => {
+                                const list = makeEl('ul', 'list-group list-group-flush small border rounded mb-2');
                                 [game.team1, game.team2].forEach((slot) => {
-                                    const li = document.createElement('li');
-                                    li.className = 'mb-1';
+                                    const li = makeEl('li', 'list-group-item py-1');
                                     if (slot.sID) {
-                                        li.append(makeSpan(null, `Seed ${slot.seed} — ${slot.displayName || `school #${slot.sID}`}`));
+                                        li.append(makeSpan(null, `${slot.seed} ${slot.displayName || `school #${slot.sID}`}`));
                                     } else if (slot.playIn) {
                                         // text-wrap overrides .badge's white-space:nowrap, and mw-100 caps
-                                        // it at the column width — otherwise a long pair of team names
-                                        // runs past the column and overlaps its neighbor.
-                                        li.append(makeSpan('badge text-bg-warning text-wrap text-start mw-100', `Seed ${slot.seed} — Play-in winner: ${slot.playIn.team1.displayName} / ${slot.playIn.team2.displayName}`));
+                                        // it at the column width.
+                                        li.append(makeSpan('badge text-bg-warning text-wrap text-start mw-100', `${slot.seed} Opening Round winner: ${slot.playIn.team1.displayName} / ${slot.playIn.team2.displayName}`));
                                     } else {
-                                        li.append(makeSpan('text-danger', `Seed ${slot.seed} — unresolved`));
+                                        li.append(makeSpan('text-danger', `${slot.seed} unresolved`));
                                     }
                                     list.appendChild(li);
                                 });
+                                col.appendChild(list);
                             });
-                            col.appendChild(list);
                             container.appendChild(col);
                         });
                     }
 
-                    document.getElementById('previewBtn').addEventListener('click', async () => {
-                        const previewBtn = document.getElementById('previewBtn');
+                    // ── Fix teams ────────────────────────────────────────────
+                    const schoolLabel = (s) => `${s.name} ${s.mascot || ''}`.trim();
+                    // Best guess only; nothing is saved until Link is pressed.
+                    function suggestSchool(displayName) {
+                        const wanted = (displayName || '').toLowerCase();
+                        let best = null;
+                        let bestLength = 0;
+                        schools.forEach((s) => {
+                            [schoolLabel(s), `${s.nameNick || ''} ${s.mascot || ''}`.trim(), s.nameNick, s.name].forEach((name) => {
+                                const lower = (name || '').toLowerCase();
+                                if (lower && (wanted === lower || wanted.startsWith(`${lower} `)) && lower.length > bestLength) {
+                                    best = s;
+                                    bestLength = lower.length;
+                                }
+                            });
+                        });
+                        return best;
+                    }
+
+                    async function linkTeam(sid, team, status) {
+                        status.textContent = 'Saving...';
+                        const { ok, message } = await postJson('/admin/tournament/espn-link', { sid: Number(sid), espnId: Number(team.espnId) });
+                        if (!ok) {
+                            status.textContent = message || 'Could not link the team.';
+                            return;
+                        }
+                        await loadPreview();
+                    }
+
+                    function buildUnmatchedRow(team) {
+                        const li = makeEl('li', 'list-group-item');
+                        li.appendChild(makeEl('div', 'fw-semibold', `${team.displayName} (ESPN)`));
+                        li.appendChild(makeEl('div', 'small text-muted', `${team.regionName}, ${team.seed} seed`));
+                        const status = makeEl('div', 'small text-danger');
+                        status.setAttribute('role', 'alert');
+                        if (team.matchMethod === 'conflict' || !team.espnId) {
+                            li.appendChild(makeEl('div', 'small', 'The saved ESPN id and the name map disagree about this team. Fix it under Teams & Conferences or in espnTeamMap.json, then check ESPN again.'));
+                            return li;
+                        }
+                        const row = makeEl('div', 'd-flex flex-wrap gap-2 mt-2');
+                        const select = makeEl('select', 'form-select w-auto');
+                        select.setAttribute('aria-label', `School for ${team.displayName}`);
+                        select.add(new Option('Pick a school', ''));
+                        schools.forEach((s) => select.add(new Option(schoolLabel(s), String(s.sid))));
+                        const suggestion = suggestSchool(team.displayName);
+                        if (suggestion) select.value = String(suggestion.sid);
+                        const link = makeEl('button', 'btn btn-outline-primary', 'Link');
+                        link.type = 'button';
+                        link.addEventListener('click', () => {
+                            if (select.value) linkTeam(select.value, team, status).catch(() => { status.textContent = 'Failed to reach server.'; });
+                        });
+                        row.append(select, link);
+
+                        const addWrap = makeEl('details', 'mt-2 small');
+                        addWrap.appendChild(makeEl('summary', null, 'Not in the list? Add the school'));
+                        const addRow = makeEl('div', 'd-flex flex-wrap gap-2 mt-2');
+                        const nameInput = makeEl('input', 'form-control w-auto');
+                        nameInput.setAttribute('aria-label', 'New school name');
+                        nameInput.placeholder = 'School name';
+                        const mascotInput = makeEl('input', 'form-control w-auto');
+                        mascotInput.setAttribute('aria-label', 'New school mascot');
+                        mascotInput.placeholder = 'Mascot';
+                        const add = makeEl('button', 'btn btn-outline-success', 'Add and link');
+                        add.type = 'button';
+                        add.addEventListener('click', async () => {
+                            const name = nameInput.value.trim();
+                            if (!name) return;
+                            add.disabled = true;
+                            try {
+                                const { ok, data, message } = await postJson('/api/addTeam', { name, mascot: mascotInput.value.trim(), nameNick: name, confID: null });
+                                if (!ok) {
+                                    status.textContent = message || 'Could not add the school.';
+                                    add.disabled = false;
+                                    return;
+                                }
+                                schools.push(data);
+                                await linkTeam(data.sid, team, status);
+                            } catch (err) {
+                                status.textContent = 'Failed to reach server.';
+                                add.disabled = false;
+                            }
+                        });
+                        addRow.append(nameInput, mascotInput, add);
+                        addWrap.appendChild(addRow);
+                        li.append(row, addWrap, status);
+                        return li;
+                    }
+
+                    function renderPlan(data) {
+                        const unmatched = data.unmatchedTeams || [];
+                        const total = data.teamCount || 0;
+                        lastReady = data.ready === true;
+                        byId('matchSummary').textContent = unmatched.length
+                            ? `${total - unmatched.length} of ${total} teams matched. ${unmatched.length} need you.`
+                            : lastReady ? `All ${total} teams matched.` : `${total} teams found. The bracket isn't complete yet.`;
+                        const summary = byId('fetchSummary');
+                        summary.replaceChildren();
+                        (data.fetchSummary || []).forEach((s) => {
+                            summary.appendChild(makeSpan('me-3', s.expectedPlayIns === undefined
+                                ? `${s.date}: ${s.found} found, ${s.excluded} excluded`
+                                : `${s.date}: ${s.foundPlayIns} Opening Round games found / ${s.expectedPlayIns} expected`));
+                        });
+                        byId('unmatchedTeams').replaceChildren(...unmatched.map(buildUnmatchedRow));
+                        // Unmatched teams cause most follow-on errors, so list the
+                        // rest only once they are all linked.
+                        renderDiagnostics(byId('diagnostics'), unmatched.length ? [] : data.diagnostics, 'text-danger');
+                        renderDiagnostics(byId('infoDiagnostics'), data.infoDiagnostics, 'text-muted');
+                        byId('infoWrap').classList.toggle('d-none', !(data.infoDiagnostics || []).length);
+                        renderRegionPreview(data.preview);
+                        renderPairings();
+                        byId('toBracketBtn').disabled = !lastReady;
+                        byId('confirmPairings').checked = false;
+                        byId('createBtn').disabled = true;
+                    }
+
+                    async function loadPreview() {
+                        const previewBtn = byId('previewBtn');
                         previewBtn.disabled = true;
                         previewBtn.textContent = 'Fetching...';
+                        byId('recheckBtn').disabled = true;
+                        byId('fetchError').textContent = '';
                         const requestedVersion = configVersion;
                         lastReady = false;
-                        document.getElementById('createBtn').disabled = true;
+                        byId('toBracketBtn').disabled = true;
                         try {
-                            const body = buildRequestBody();
-                            const response = await fetch('/admin/tournament/espn-plan', {
-                                method: 'POST',
-                                headers: { 'x-csrf-token': csrfToken, 'Content-Type': 'application/json' },
-                                body: JSON.stringify(body),
-                            });
-                            const data = await response.json();
+                            const { ok, data, message } = await postJson('/admin/tournament/espn-plan', buildRequestBody());
                             if (requestedVersion !== configVersion) return;
-
-                            document.getElementById('previewCard').classList.remove('d-none');
-                            const summary = document.getElementById('fetchSummary');
-                            summary.replaceChildren();
-                            (data.fetchSummary || []).forEach((s) => {
-                                summary.appendChild(makeSpan(null, s.expectedPlayIns === undefined
-                                        ? `${s.date}: ${s.found} found, ${s.excluded} excluded  `
-                                        : `${s.date}: ${s.foundPlayIns} play-ins found / ${s.expectedPlayIns} expected  `));
-                            });
-
-                            if (!response.ok) {
-                                renderDiagnostics(document.getElementById('diagnostics'), [{ message: data.message || 'Request failed.' }], 'text-danger');
-                                document.getElementById('pairingCard').classList.add('d-none');
-                                document.getElementById('createBtn').classList.add('d-none');
+                            if (!ok) {
+                                byId('fetchError').textContent = message || 'Request failed.';
+                                showStep(1);
                                 return;
                             }
-
-                            renderDiagnostics(document.getElementById('diagnostics'), data.diagnostics, 'text-danger');
-                            renderDiagnostics(document.getElementById('infoDiagnostics'), data.infoDiagnostics, 'text-muted');
-                            renderRegionPreview(data.preview);
-                            document.getElementById('pairingSummary').textContent = (data.preview?.semifinalPairings || [])
-                                .map((pair, index) => `Semifinal ${index + 1}: ${pair.regions.map(id => bracketRegionNames[id]).join(' vs ')}.`).join(' ');
-
-                            lastReady = data.ready === true;
-                            document.getElementById('pairingCard').classList.toggle('d-none', !lastReady);
-                            document.getElementById('createBtn').classList.toggle('d-none', !lastReady);
-                            document.getElementById('confirmPairings').checked = false;
-                            document.getElementById('createBtn').disabled = true;
+                            renderPlan(data);
+                            showStep(2);
                         } catch (err) {
-                            renderDiagnostics(document.getElementById('diagnostics'), [{ message: 'Failed to reach server.' }], 'text-danger');
+                            byId('fetchError').textContent = 'Failed to reach server.';
+                            showStep(1);
                         } finally {
                             previewBtn.disabled = false;
-                            previewBtn.textContent = 'Fetch & Preview';
+                            previewBtn.textContent = 'Get the bracket from ESPN';
+                            byId('recheckBtn').disabled = false;
+                        }
+                    }
+                    // Shown only when the year has no games. Entries are never touched.
+                    byId('clearLeftoversBtn')?.addEventListener('click', async () => {
+                        const year = byId('espnYear').value;
+                        if (!window.confirm(`Delete the leftover ${year} setup data? Entries are kept. This cannot be undone.`)) return;
+                        try {
+                            const { ok, message } = await postJson('/deleteTournament', { year: Number(year) });
+                            if (ok) return window.location.reload();
+                            byId('fetchError').textContent = message || 'Delete failed.';
+                        } catch (err) {
+                            byId('fetchError').textContent = 'Failed to reach server.';
                         }
                     });
+                    byId('previewBtn').addEventListener('click', loadPreview);
+                    byId('recheckBtn').addEventListener('click', loadPreview);
+                    byId('toBracketBtn').addEventListener('click', () => { if (lastReady) showStep(3); });
 
-                    document.getElementById('confirmPairings').addEventListener('change', (e) => {
-                        document.getElementById('createBtn').disabled = !(lastReady && e.target.checked);
+                    byId('confirmPairings').addEventListener('change', (e) => {
+                        byId('createBtn').disabled = !(lastReady && e.target.checked);
                     });
 
-                    document.getElementById('createBtn').addEventListener('click', async () => {
-                        const createBtn = document.getElementById('createBtn');
-                        if (!lastReady || !document.getElementById('confirmPairings').checked) return;
+                    byId('createBtn').addEventListener('click', async () => {
+                        const createBtn = byId('createBtn');
+                        if (!lastReady || !byId('confirmPairings').checked) return;
+                        const label = createBtn.textContent;
                         createBtn.disabled = true;
                         createBtn.textContent = 'Creating...';
-                        const resultEl = document.getElementById('createResult');
+                        const resultEl = byId('createResult');
                         resultEl.replaceChildren();
+                        const fail = (message) => {
+                            resultEl.appendChild(makeSpan('text-danger', message));
+                            createBtn.disabled = false;
+                            createBtn.textContent = label;
+                        };
                         try {
                             const body = { ...buildRequestBody(), confirmPairings: true };
-                            const response = await fetch('/createTournamentFromEspn', {
-                                method: 'POST',
-                                headers: { 'x-csrf-token': csrfToken, 'Content-Type': 'application/json' },
-                                body: JSON.stringify(body),
-                            });
-                            const data = await response.json();
-                            if (!response.ok) {
-                                resultEl.appendChild(makeSpan('text-danger', data.message || 'Create failed.'));
-                                createBtn.disabled = false;
-                                createBtn.textContent = 'Create Tournament';
-                                return;
-                            }
-                            resultEl.appendChild(makeSpan('text-success', 'Created! Redirecting...'));
-                            window.location.href = `/admin/tournament?year=${body.year}`;
+                            const { ok, data, message } = await postJson('/createTournamentFromEspn', body);
+                            if (!ok) return fail(message || 'Create failed.');
+                            byId('createdSummary').textContent = `${data.year} bracket created with ${data.playInCount} Opening Round games`;
+                            showStep(4);
                         } catch (err) {
-                            resultEl.appendChild(makeSpan('text-danger', 'Failed to reach server.'));
-                            createBtn.disabled = false;
-                            createBtn.textContent = 'Create Tournament';
+                            fail('Failed to reach server.');
                         }
                     });
                 }());

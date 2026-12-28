@@ -1,6 +1,6 @@
 ---
 tags: [design, frontend, css, ejs, theming]
-updated: 2026-04-20
+updated: 2026-12-25
 ---
 
 # Bracket Application Design System
@@ -343,7 +343,9 @@ The table uses a **single `<thead>` row** (not two). Each team column `<th>` con
 
 ## 14. Results Page (`results.ejs`) — Entry Picks Modal
 
-When a user clicks an entry, a Bootstrap modal opens showing their picks.
+When a user clicks an entry, a Bootstrap modal opens showing their picks. The page has **one** shared modal (`partials/picksModal.ejs`), not one per entry: a fresh copy of its `<template>` is filled from the embedded standings data each time, so page weight doesn't grow by a bracket per entry. Change the modal's markup in that partial and its per-pick values in `buildPickCard` in `results.ejs`.
+
+Team logos on this page and the full grid are 80px copies from ESPN's image resizer (`src/utils/logoUtils.js`).
 
 ### Pick Card List (`.picks-card-list`)
 

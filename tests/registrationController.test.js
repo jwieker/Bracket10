@@ -2,7 +2,13 @@ import {
   entryConfirm,
   entryVerify,
   groupVerifyfornewEntry,
+  renderRegistration,
 } from '../src/controllers/registrationController.js';
+import { sendEntryConfirmation } from '../src/services/confirmationEmailService.js';
+
+vi.mock('../src/services/confirmationEmailService.js', () => ({
+  sendEntryConfirmation: vi.fn(),
+}));
 
 vi.mock('../src/services/index.js', () => ({
   getGroupTeamDetails: vi.fn(),
@@ -41,6 +47,9 @@ vi.mock('../src/repositories/index.js', () => ({
   entryRepository: { getUnpaidEntriesForGroup: vi.fn(), deleteEntry: vi.fn() },
   viewRepository: { getAllGroups: vi.fn() },
   conferenceRepository: { getAllConferences: vi.fn() },
+  rateLimitRepository: {
+    incrementWindow: vi.fn(async () => ({ count: 1, resetTime: 0 })),
+  },
 }));
 vi.mock('../src/config/app.js', () => ({
   thisYear: 2024,
@@ -66,6 +75,7 @@ import {
 import {
   teamRepository,
   conferenceRepository,
+  rateLimitRepository,
 } from '../src/repositories/index.js';
 import { APP_CONFIG, isRegistrationOpen } from '../src/config/app.js';
 import { ValidationError } from '../src/utils/errors.js';
@@ -381,6 +391,145 @@ describe('entryVerify pick parser', () => {
     calculateMaxPossiblePoints.mockResolvedValue(0);
   }
 
+  // confirm.ejs promises an email only when this flag is true, and it must be
+  // saved before the redirect.
+  test.each([
+    [true, [undefined, true]],
+    [false, [undefined]],
+  ])('saves emailSent before redirecting (sent=%s)', async (sent, saved) => {
+    wireRegistrationMocks();
+    sendEntryConfirmation.mockResolvedValueOnce(sent);
+    const flags = [];
+    const res = mockRes();
+    const req = {
+      body: buildBody(),
+      method: 'POST',
+      url: '/entryVerify',
+      session: {
+        save(cb) {
+          expect(res.redirect).not.toHaveBeenCalled();
+          const [payload] = Object.values(this.pendingConfirmations);
+          flags.push(payload.emailSent);
+          cb();
+        },
+      },
+    };
+
+    await entryVerify(req, res);
+
+    expect(flags).toEqual(saved);
+    expect(res.redirect).toHaveBeenCalled();
+  });
+
+  test.each([
+    ['refuses a visitor', {}, 1001, false],
+    ['still takes a signed-in admin', { siteAdmin: true }, 1001, true],
+    ['takes the last entry of the day', {}, 1000, true],
+  ])(
+    'at the site-wide daily cap: %s',
+    async (_label, session, count, saved) => {
+      wireRegistrationMocks();
+      // Not "Once": the admin case never reads it, and it would leak onwards.
+      rateLimitRepository.incrementWindow.mockResolvedValue({ count });
+      const { createNewEntry } = await import('../src/services/index.js');
+      const res = mockRes();
+      const req = {
+        body: buildBody(),
+        method: 'POST',
+        url: '/entryVerify',
+        session: { ...session, save: (cb) => cb() },
+      };
+
+      await entryVerify(req, res);
+
+      expect(createNewEntry).toHaveBeenCalledTimes(saved ? 1 : 0);
+      if (!saved) expect(res.status).toHaveBeenCalledWith(429);
+    },
+  );
+
+  test('a rejected form leaves the site-wide budget alone', async () => {
+    wireRegistrationMocks();
+    normalizeAndValidateEntryPicks.mockRejectedValueOnce(
+      new ValidationError('Duplicate team picks are not allowed.'),
+    );
+    const req = {
+      body: buildBody(),
+      method: 'POST',
+      url: '/entryVerify',
+      session: { save: (cb) => cb() },
+    };
+
+    await entryVerify(req, mockRes());
+
+    expect(rateLimitRepository.incrementWindow).not.toHaveBeenCalled();
+  });
+
+  test('still takes the entry when the site-wide counter is down', async () => {
+    wireRegistrationMocks();
+    rateLimitRepository.incrementWindow.mockRejectedValueOnce(
+      new Error('down'),
+    );
+    const { createNewEntry } = await import('../src/services/index.js');
+
+    await entryVerify(
+      {
+        body: buildBody(),
+        method: 'POST',
+        url: '/entryVerify',
+        session: { save: (cb) => cb() },
+      },
+      mockRes(),
+    );
+
+    expect(createNewEntry).toHaveBeenCalledTimes(1);
+  });
+
+  test('still redirects when saving the email flag fails', async () => {
+    wireRegistrationMocks();
+    sendEntryConfirmation.mockResolvedValueOnce(true);
+    let saves = 0;
+    const res = mockRes();
+    const req = {
+      body: buildBody(),
+      method: 'POST',
+      url: '/entryVerify',
+      session: { save: (cb) => cb(saves++ ? new Error('down') : null) },
+    };
+
+    await entryVerify(req, res);
+
+    expect(res.redirect).toHaveBeenCalledWith(
+      expect.stringContaining('/entryConfirm?token='),
+    );
+  });
+
+  test.each([
+    [
+      'a signed-in participant',
+      { userEmail: 'me@example.com' },
+      'me@example.com',
+    ],
+    ['an admin-only sign-in', { adminEmail: 'admin@example.com' }, ''],
+    ['a signed-out visitor', {}, ''],
+  ])(
+    'passes the email to prefill for %s',
+    async (_label, session, expected) => {
+      wireRegistrationMocks();
+      const req = {
+        body: { game: 'Test Group' },
+        method: 'POST',
+        url: '/newEntry',
+        session,
+      };
+      const res = mockRes();
+      await groupVerifyfornewEntry(req, res);
+      expect(res.render).toHaveBeenCalledWith(
+        'registration',
+        expect.objectContaining({ signedInEmail: expected }),
+      );
+    },
+  );
+
   test('accepts a pick whose team name contains ", " and preserves the name (split on first separator only)', async () => {
     // #296 regression: the old split(", ") + length===2 check rejected a
     // legitimate name like "St. Mary's, CA" as malformed. The id is always
@@ -466,7 +615,7 @@ describe('entryVerify pick parser', () => {
   test('accepts 10 well-formed picks and proceeds to createNewEntry', async () => {
     wireRegistrationMocks();
     const { createNewEntry } = await import('../src/services/index.js');
-    createNewEntry.mockResolvedValue();
+    createNewEntry.mockResolvedValue(555);
     const req = {
       body: buildBody(),
       method: 'POST',
@@ -484,6 +633,16 @@ describe('entryVerify pick parser', () => {
       2024,
       0,
     );
+    expect(sendEntryConfirmation).toHaveBeenCalledWith({
+      entryId: 555,
+      year: 2024,
+      email: 'a@b.com',
+      teamName: 'Dukes',
+      person: 'Alex',
+      groupName: 'Test Group',
+      picks: [101, 102, 103, 104, 105, 106, 107, 108, 109, 110],
+      ip: undefined,
+    });
     expect(res.redirect).toHaveBeenCalledWith(
       expect.stringMatching(/^\/entryConfirm\?token=/),
     );
@@ -1036,4 +1195,21 @@ describe('registration page conference enrichment', () => {
       B1G: { total: 1, picked: 0 },
     });
   });
+});
+
+test('the sign-up form gets the preview a join link passes in', async () => {
+  getGroupRegistrationData.mockResolvedValue({
+    teamData: [],
+    gameData: [],
+    regions: [],
+  });
+  const res = { render: vi.fn(), redirect: vi.fn() };
+  const sharePreview = { title: 'Join the Family pool' };
+
+  await renderRegistration({ session: {} }, res, 'Family', { sharePreview });
+
+  expect(res.render).toHaveBeenCalledWith(
+    'registration',
+    expect.objectContaining({ sharePreview }),
+  );
 });

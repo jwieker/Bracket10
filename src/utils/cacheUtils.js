@@ -92,7 +92,15 @@ const cache = {
   },
 };
 
+// Counts drops, so a load that was already running during one does not cache
+// what it read. See cacheMark.
+let drops = 0;
+
+/** Take before loading, and pass to cacheSet. */
+export const cacheMark = () => drops;
+
 export const invalidateCache = (pattern) => {
+  drops += 1;
   const keys = cache.keys();
   keys.forEach((key) => {
     if (key.includes(pattern)) {
@@ -117,15 +125,23 @@ export const cacheGet = (key) => {
 // unreachable through the public API — the two values could drift apart and only
 // this one would mean anything. Mutation-testing the expiry tests is what
 // surfaced it: changing the constant on line 3 killed zero tests.
-export const cacheSet = (key, value, ttl = DEFAULT_TTL_SECONDS) => {
+export const cacheSet = (
+  key,
+  value,
+  ttl = DEFAULT_TTL_SECONDS,
+  mark = drops,
+) => {
+  if (mark !== drops) return false;
   return cache.set(key, value, ttl);
 };
 
 export const cacheDel = (key) => {
+  drops += 1;
   return cache.del(key);
 };
 
 export const clearAllCache = () => {
+  drops += 1;
   return cache.flushAll();
 };
 

@@ -2,7 +2,10 @@ const { clearAuthenticatedSessions } = vi.hoisted(() => ({
   clearAuthenticatedSessions: vi.fn(),
 }));
 
+const { publish } = vi.hoisted(() => ({ publish: vi.fn() }));
+
 vi.mock('../src/repositories/index.js', () => ({
+  cacheVersionRepository: { publish },
   sessionRepository: {
     clearAuthenticatedSessions,
   },
@@ -816,9 +819,23 @@ describe('clearCacheHandler', () => {
   test('clears cache and returns 200', async () => {
     const req = { body: {}, method: 'POST', url: '/clearCache' };
     const res = mockRes();
+    publish.mockResolvedValueOnce(true);
     await clearCacheHandler(req, res);
     expect(clearAllCache).toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledWith('all');
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  test('says so when the other instances could not be told', async () => {
+    publish.mockResolvedValueOnce(false);
+    const res = mockRes();
+    await clearCacheHandler(
+      { body: {}, method: 'POST', url: '/clearCache' },
+      res,
+    );
+    expect(res.json).toHaveBeenCalledWith(
+      expect.stringContaining('other instances could not be told'),
+    );
   });
 });
 

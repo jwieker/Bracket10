@@ -149,7 +149,7 @@ async function updateTeamRecords(
       // Order matters: the winner field is the commit marker. The poll only
       // retries games where winner == null, so every other step must complete
       // first — a failure before the final write leaves the game unresolved
-      // and the next poll run (≤15 min) redoes all of it. Each step is
+      // and the next poll run (≤5 min) redoes all of it. Each step is
       // idempotent: the next-game slot write is an absolute transactional
       // set, the pick swap is a no-op once no entry holds the loser, and the
       // canonical-record create no-ops once the doc exists.

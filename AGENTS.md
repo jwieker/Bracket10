@@ -22,8 +22,10 @@ right architecture docs under `docs/`.
    If dependencies are missing or the lockfile changed, run `npm ci --ignore-scripts`.
    `npm test` needs no `.env`, GCP credentials, or running Firestore emulator. Leave
    `LIVE_E2E` unset for the default suite; read `tests/README.md` before choosing live tests.
-4. Run `npm test` before changes, then the three CI gates below after changes. Report
-   checks that could not run and why. There is no web build step.
+4. While you work, run the tests for what you changed. Run the three CI gates below once at the
+   end, before you push. Don't re-run passing tests on unchanged code. For a risky change, such as
+   auth, points or a data migration, check as much as you need to. Report checks that could not
+   run and why. There is no web build step.
 
 Hooks, plugins, skills, and scheduled loops are optional integrations, not prerequisites.
 **Tool availability is not permission** to publish, merge, deploy, or send messages; follow the
@@ -34,22 +36,11 @@ user's authorized scope. Record durable project knowledge in the repo's docs, no
 **Bracket 10** is a server-rendered March Madness bracket pool. A Node/Express app
 (`server.js` + `src/`) renders EJS views and stores everything in Google Cloud Firestore.
 A separate ESPN polling job (`jobs/espn-poll.js`) runs as a scheduled Cloud Run Job to pull
-live scores. Both deployments share the same `src/` code and the same Firestore database.
+live scores. Both deployments share the same `src/` code and the same Firestore database, and
+the job runs through `src/services/pollService.js`.
 
-## Repo map
-
-| Path                                                            | What's there                                                                                                                     |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `server.js`                                                     | Express app entry point                                                                                                          |
-| `src/`                                                          | App code, layered: `routes/` → `controllers/` → `services/` → `repositories/`, plus `config/`, `middleware/`, `types/`, `utils/` |
-| `jobs/`                                                         | ESPN polling Cloud Run Job (`espn-poll.js`); shares `src/services/pollService.js`                                                |
-| `views/`                                                        | EJS server-rendered templates                                                                                                    |
-| `public/`                                                       | Static assets, client JS, PWA service workers                                                                                    |
-| `data/`                                                         | Seed data (tournament fixtures, conferences, schools)                                                                            |
-| `scripts/`                                                      | Migration, seeding, backup, and the public-sync tooling                                                                          |
-| `tests/`                                                        | Vitest suite (unit, integration, live e2e)                                                                                       |
-| `docs/`                                                         | Architecture/design/development/features docs; start at `docs/GUIDE.md`, component map in `docs/architecture/overview.md`        |
-| `Dockerfile`, `Dockerfile.poll`, `cloudbuild*.yaml`, `Procfile` | Deploy config (web app + poll job, GCP Cloud Run)                                                                                |
+App code is layered `routes/` → `controllers/` → `services/` → `repositories/`. The component map
+is in `docs/architecture/overview.md`.
 
 ## Conventions
 
@@ -62,10 +53,11 @@ live scores. Both deployments share the same `src/` code and the same Firestore 
   `src/utils/startupChecks.js` (`firestoreSessionStore.js` holds none — it delegates to
   `SessionRepository`). **A second handle-holder is a violation, not a style note**; `scripts/`
   is outside the rule.
-- **Tests: Vitest.** Run `npm test` (config in `vitest.config.js`) before and after changes.
+- **Tests: Vitest** (config in `vitest.config.js`). Run one file with `npx vitest run tests/NAME`.
   Test tiers (pure / integration / live e2e) and which one a new test belongs in: `tests/README.md`.
 - **Run the exact CI sequence before any push.** `.github/workflows/test.yml` runs three gates,
-  and **all three block**:
+  and **all three block** (a separate `emulator` job also runs the live suites; see
+  `tests/README.md`):
 
   ```bash
   npm run lint          # eslint.config.js — errors block; no-console warnings don't
@@ -83,18 +75,10 @@ live scores. Both deployments share the same `src/` code and the same Firestore 
 
 ## General coding behavior
 
-These bias toward caution over speed; for trivial tasks, use judgment.
-
-- **Think before coding.** State assumptions; if multiple interpretations exist, surface them
-  rather than picking silently. If something is unclear, ask.
-- **Simplicity first.** Minimum code that solves the problem — no speculative abstractions,
-  flexibility, or error handling for impossible scenarios.
-- **Surgical changes.** Touch only what the task requires. Match existing style. Don't refactor
-  unrelated code or delete pre-existing dead code; mention it instead.
-- **Goal-driven execution.** Turn tasks into verifiable goals ("add validation" → "write tests
-  for invalid inputs, then make them pass") and loop until tests pass.
-- **Act decisively.** With a likely cause and a clear fix, make the change — don't re-litigate
-  the same evidence.
+- **Unclear requests.** Pick the most sensible reading, say what you chose, and ask only before a
+  step that is risky or hard to undo.
+- **Surgical changes.** Touch only what the task requires, with no speculative abstractions. Don't
+  refactor unrelated code or delete pre-existing dead code; mention it instead.
 - **Update the docs.** If you discover new patterns or make architectural changes, update the
   relevant file under `docs/`. Skip updates for minor changes. When you edit a doc with YAML
   front matter, **bump its `updated:` date in the same commit**.

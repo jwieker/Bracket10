@@ -856,3 +856,37 @@
     display: none;
   }
 }
+
+/* Share button beside the group name: no taller than the name. */
+.share-btn.btn {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 4px;
+}
+
+/* A finger-sized tap area around the small box. */
+.share-btn::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+}
+
+.share-btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.share-btn-done,
+.share-btn.is-copied .share-btn-icon {
+  display: none !important;
+}
+
+.share-btn.is-copied .share-btn-done {
+  display: block !important;
+}

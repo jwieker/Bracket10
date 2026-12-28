@@ -5,6 +5,8 @@ import {
   tourneyStartDate,
   TOURNAMENT_ROUNDS,
 } from '../config/app.js';
+import { FIRST_ARCHIVE_YEAR, HOME_SAMPLE } from '../config/season.js';
+import { entriesHidden } from '../utils/entryVisibility.js';
 
 // Which of the three home-page states the tournament calendar puts us in.
 function resolveHomeState() {
@@ -29,13 +31,11 @@ function buildLadder() {
   const rounds = [1, 2, 3, 4, 5, 6]
     .map((round) => ({ round, cfg: TOURNAMENT_ROUNDS[round] }))
     .filter(({ cfg }) => cfg);
-  const max = rounds.reduce((m, { cfg }) => Math.max(m, cfg.roundPoints), 0);
   return rounds.map(({ round, cfg }) => ({
     round,
     name: cfg.name,
     roundPoints: cfg.roundPoints,
     cumulative: cfg.points,
-    barWidth: max ? Math.round((cfg.roundPoints / max) * 100) : 0,
   }));
 }
 
@@ -66,7 +66,9 @@ function buildHomeViewModel(req) {
       : state,
     error: req.query.error === 'true',
     createError: req.query.createError === 'true',
+    linkError: req.query.linkError === 'true',
     thisYear,
+    sample: HOME_SAMPLE,
     launchDateLabel: bracketLaunchDate.toLocaleDateString('en-US', {
       timeZone: 'America/New_York',
       weekday: 'long',
@@ -74,15 +76,20 @@ function buildHomeViewModel(req) {
       day: 'numeric',
     }),
     currentPath: req.path,
-    // Years offered in the archive lookup. Fixed window rather than a query —
-    // the real list is per-group and this page must not read Firestore.
-    archiveYears: Array.from({ length: 5 }, (_, i) => thisYear - i),
+    // Years offered in the archive lookup, newest first, five at most. Fixed
+    // rather than a query: the real list is per-group and this page must not
+    // read Firestore.
+    archiveYears: Array.from(
+      { length: Math.min(5, thisYear - FIRST_ARCHIVE_YEAR + 1) },
+      (_, i) => thisYear - i,
+      // A year whose entries are still hidden has nothing to look up.
+    ).filter((year) => !entriesHidden(year)),
     ladder: buildLadder(),
     userEmail: req.session?.userEmail || null,
   };
 }
 
-// The comparison headline: one team that reaches the Final Four against three
+// The comparison sentence: one team that reaches the Final Four against three
 // that each win a single game. Derived rather than written down, so hard
 // numbers in the copy don't drift the first time TOURNAMENT_ROUNDS changes.
 //
@@ -102,7 +109,6 @@ function buildCompareModel(ladder) {
     shallow,
     deepLabel: deepRun ? deepRun.name : '',
     shallowTeams: COMPARE_SHALLOW_TEAMS,
-    ratio: shallow ? Math.round(deep / shallow) : 0,
   };
 }
 

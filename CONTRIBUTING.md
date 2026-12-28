@@ -36,7 +36,7 @@ npm run test:coverage            # adds an HTML coverage report under ./coverage
 
 Tests run automatically on every PR via [`.github/workflows/test.yml`](./.github/workflows/test.yml).
 
-**Live e2e tests** hit a real Firestore database and are gated behind `LIVE_E2E=true`. They are intentionally not run in CI (cost + credentials).
+**Live e2e tests** hit a real Firestore database and are gated behind `LIVE_E2E=true`. CI never runs them that way (cost + credentials); its `emulator` job runs the same suites against a throwaway Firestore emulator.
 
 **Changing an EJS view?** Controller tests mock `res.render`, so they won't catch a template
 compile error (e.g. an undefined local in a view shared by an authenticated and an anonymous

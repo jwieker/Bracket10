@@ -1,3 +1,20 @@
+import { seasonCalendar, seasonYear } from './season.js';
+
+// The site year and entry window, worked out from the clock. Live bindings:
+// refreshSeason() moves them without a deploy.
+export let thisYear;
+export let bracketLaunchDate;
+export let tourneyStartDate;
+
+export function refreshSeason(now = new Date()) {
+  // Tests stay on one fixed season.
+  const year = process.env.NODE_ENV === 'test' ? 2028 : seasonYear(now);
+  if (year === thisYear) return;
+  thisYear = year;
+  ({ bracketLaunchDate, tourneyStartDate } = seasonCalendar(year));
+}
+refreshSeason();
+
 // Centralized application configuration
 export const APP_CONFIG = {
   // Database
@@ -7,8 +24,9 @@ export const APP_CONFIG = {
 
   // Tournament
   tournament: {
-    currentYear: process.env.NODE_ENV === 'test' ? 2027 : 2026,
-    //currentYear: (process.env.NODE_ENV === "test" || process.env.NODE_ENV === "development") ? 2021 : new Date().getFullYear(),
+    get currentYear() {
+      return thisYear;
+    },
     maxEntriesPerGroup: 100,
     maxPicksPerEntry: 10,
     defaultGroup: process.env.DEFAULT_GROUP || 'Default',
@@ -100,13 +118,6 @@ export const APP_CONFIG = {
 
 // Re-export TOURNAMENT_ROUNDS for backward compatibility
 export { TOURNAMENT_ROUNDS } from './const.js';
-
-// Backward-compatible named exports used by services
-export const thisYear = APP_CONFIG.tournament.currentYear;
-
-// Tournament window dates (Eastern Time)
-export const bracketLaunchDate = new Date('2026-03-15T19:00:00-04:00');
-export const tourneyStartDate = new Date('2026-03-19T12:00:00-04:00');
 
 // Returns true if registration is currently open (or we're in a dev/test environment)
 export function isRegistrationOpen() {

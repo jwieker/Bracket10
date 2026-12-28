@@ -25,11 +25,24 @@ export function setRepositories(
   tourneyRepository = newTourneyRepository;
 }
 import Logger from '../utils/logger.js';
-import pLimit from 'p-limit';
 
 // Firestore caps a single batch at 500 write operations. updateMultipleEntryPoints
 // emits exactly one write per entry, so we can chunk by entry count up to 500.
 const MAX_BATCH_SIZE = 500;
+
+// Writes computed points in batch-sized chunks, committed in parallel. A
+// season has a few hundred entries, so this is one or two batches.
+async function writeEntryPoints(pointsArray, year) {
+  const chunks = [];
+  for (let i = 0; i < pointsArray.length; i += MAX_BATCH_SIZE) {
+    chunks.push(pointsArray.slice(i, i + MAX_BATCH_SIZE));
+  }
+  await Promise.all(
+    chunks.map((chunk) =>
+      entryRepository.updateMultipleEntryPoints(chunk, year),
+    ),
+  );
+}
 
 async function getTournamentData(year) {
   const yearNum = Number(year);
@@ -181,28 +194,8 @@ async function updatePossiblePoints(year = thisYear) {
     mapEntryToPointsData(entry, allTeams, activeGames, maps),
   );
 
-  const chunkSize = MAX_BATCH_SIZE;
-  const chunks = [];
-  for (let i = 0; i < pointsArray.length; i += chunkSize) {
-    chunks.push(pointsArray.slice(i, i + chunkSize));
-  }
-
   const totalStartTime = Date.now();
-
-  const limit = pLimit(5);
-  await Promise.all(
-    chunks.map((chunk, index) =>
-      limit(async () => {
-        const startTime = Date.now();
-        Logger.info(
-          `Updating chunk number ${index} of total chunks ${chunks.length} for year ${year}`,
-        );
-        await entryRepository.updateMultipleEntryPoints(chunk, year);
-        const duration = Date.now() - startTime;
-        Logger.performance(`Chunk update`, duration);
-      }),
-    ),
-  );
+  await writeEntryPoints(pointsArray, year);
 
   const totalEndTime = Date.now();
   const totalDuration = totalEndTime - totalStartTime;
@@ -381,18 +374,7 @@ async function updatePointsForAffectedEntries(year, affectedSIDs) {
     mapEntryToPointsData(entry, allTeams, activeGames, maps),
   );
 
-  const chunkSize = MAX_BATCH_SIZE;
-  const chunks = [];
-  for (let i = 0; i < pointsArray.length; i += chunkSize) {
-    chunks.push(pointsArray.slice(i, i + chunkSize));
-  }
-
-  const limit = pLimit(5);
-  await Promise.all(
-    chunks.map((chunk) =>
-      limit(() => entryRepository.updateMultipleEntryPoints(chunk, year)),
-    ),
-  );
+  await writeEntryPoints(pointsArray, year);
 }
 
 export {

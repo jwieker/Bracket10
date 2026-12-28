@@ -69,17 +69,6 @@ describe('isRegistrationOpen date window', () => {
       tourneyStartDate.getTime(),
     );
   });
-
-  // The season dates are hand-edited literals with explicit -04:00 offsets
-  // (EDT — both fall after the 2026 US DST transition on March 8). Nothing else
-  // pins that, so a roll-forward that copies the offset onto pre-transition
-  // dates, or drops it for a bare local-time string, would shift the window by
-  // an hour with a green suite. These assertions are on the resolved instants,
-  // so they fail regardless of the machine's local timezone.
-  test('season dates resolve to the intended Eastern instants', () => {
-    expect(bracketLaunchDate.toISOString()).toBe('2026-03-15T23:00:00.000Z');
-    expect(tourneyStartDate.toISOString()).toBe('2026-03-19T16:00:00.000Z');
-  });
 });
 
 describe('isRegistrationOpen environment escape hatch', () => {
@@ -102,5 +91,26 @@ describe('isRegistrationOpen environment escape hatch', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(tourneyStartDate.getTime() + 365 * 86400_000));
     expect(isRegistrationOpen()).toBe(false);
+  });
+});
+
+describe('site year by environment', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  test.each([
+    ['production', 2027],
+    ['development', 2027],
+    ['test', 2028],
+  ])('NODE_ENV=%s uses %i', async (env, year) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-24T12:00:00Z'));
+    vi.stubEnv('NODE_ENV', env);
+    vi.resetModules();
+    const { thisYear } = await import('../src/config/app.js');
+    expect(thisYear).toBe(year);
   });
 });

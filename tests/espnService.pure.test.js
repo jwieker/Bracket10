@@ -66,8 +66,27 @@ describe('fetchCompletedTournamentGames', () => {
         team1DisplayName: 'Duke',
         team2DisplayName: 'Kansas',
         winnerDisplayName: 'Duke',
+        winnerEspnId: null,
+        loserEspnId: null,
       },
     ]);
+  });
+
+  test('keeps each ESPN id with its own side, whatever the feed order', async () => {
+    mockFetch({
+      events: [
+        makeEvent({
+          competitors: [
+            { winner: false, team: { displayName: 'Kansas', id: '2' } },
+            { winner: true, team: { displayName: 'Duke', id: '1' } },
+          ],
+        }),
+      ],
+    });
+
+    const [game] = await fetchCompletedTournamentGames('20240321');
+
+    expect(game).toMatchObject({ winnerEspnId: '1', loserEspnId: '2' });
   });
 
   test('includes the dateStr in the fetch URL', async () => {
@@ -491,6 +510,21 @@ describe('fetchNormalizedTournamentEvents', () => {
     expect(result.events).toHaveLength(1);
     expect(result.events[0].round).toBe('First Four');
     expect(result.events[0].regionName).toBe('South');
+  });
+
+  test('admits the 76-team Opening Round as First Four', async () => {
+    mockFetch({
+      events: [
+        makeNormalizedEvent({
+          headline:
+            "Men's Basketball Championship - South Region - Opening Round",
+        }),
+      ],
+    });
+
+    const result = await fetchNormalizedTournamentEvents('20270316');
+
+    expect(result.events[0].round).toBe('First Four');
   });
 
   test('winner is null for a pregame event', async () => {

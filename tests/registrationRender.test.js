@@ -54,3 +54,40 @@ describe('registration.ejs email info', () => {
     expect(html).not.toContain('aria-describedby="emailHelp"');
   });
 });
+
+describe('registration.ejs email prefill', () => {
+  const emailInput = (html) =>
+    html.match(/<input type="email"[^>]*name="email"[^>]*>/)[0];
+
+  test('fills in the signed-in email and leaves the field editable', () => {
+    const input = emailInput(
+      renderRegistration({ signedInEmail: 'me@example.com' }),
+    );
+
+    expect(input).toContain('value="me@example.com"');
+    expect(input).not.toMatch(/readonly|disabled/);
+  });
+
+  test('is blank when signed out', () => {
+    expect(emailInput(renderRegistration())).toContain('value=""');
+  });
+
+  test('keeps what was typed when the form comes back with an error', () => {
+    const input = emailInput(
+      renderRegistration({
+        signedInEmail: 'me@example.com',
+        formValues: { name: '', team: '', email: 'other@example.com' },
+      }),
+    );
+
+    expect(input).toContain('value="other@example.com"');
+  });
+});
+
+describe('registration.ejs max points note', () => {
+  test('says the most any bracket can score', () => {
+    expect(renderRegistration()).toContain(
+      'The maximum possible points any bracket can have is 193, but one of the 2025 winners did not have that.',
+    );
+  });
+});

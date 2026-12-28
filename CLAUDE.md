@@ -8,12 +8,17 @@ Anything stricter here than an automated loop's own policy still wins in this re
 
 ## PR review
 
-**If the `pr-debate` skill is available, it owns PR review and this section does not apply.**
+**If the `pr-debate` skill is available, it owns PR review and this section does not apply,**
+**apart from the second review allowed at its end.**
 Never run both on one PR — a fix pushed mid-review strands the panel's findings on a stale head.
 Otherwise, on a newly opened PR: read `docs/GUIDE.md` and the diff, review against the checklist
 in `AGENTS.md`, fix only what is unambiguous (bugs, security holes, broken tests, obvious style
 violations) on the PR's branch, and post one comment: what you found, what you fixed (file and
 line), and what you left for the author. Note ambiguous or architectural issues; don't fix them.
+
+One second review is allowed alongside the panel: a pre-handover review that the maintainer or the
+project instructions ask for. A fresh subagent that did not write the code reviews the PR, and says
+in each of its comments that it is an independent reviewer and not the author.
 
 ## Responding to PR comments
 
@@ -36,7 +41,7 @@ the PR is the exception; its body is the comment.
 
 ## GitHub MCP gotchas
 
-These fail silently rather than erroring. Reasons: `loop-conduct.md` § GitHub MCP gotchas.
+These fail silently rather than erroring.
 
 - **No angle-bracketed tokens in a PR or issue title or body** — the sanitizer deletes text
   through the next closer. Write `claude/fix-NNN`. Comments and reviews are safe.
@@ -57,5 +62,4 @@ loop owns the follow-up (`loop-fixer` stops at the hand-off by design).
 
 ## Routines
 
-Working on Routines or loop prompts: use the `routine-sync` or `loop-czar` skill, and read
-`loop-conduct.md` § Routines API gotchas first.
+Working on Routines or loop prompts: use the `routine-sync` or `loop-czar` skill.

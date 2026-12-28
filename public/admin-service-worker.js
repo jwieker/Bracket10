@@ -1,4 +1,4 @@
-const CACHE_NAME = 'admin-bracket10-8b7594b9d6f3fa83';
+const CACHE_NAME = 'admin-bracket10-2f16ca14c07c7a98';
 const CACHE_PREFIX = 'admin-bracket10-';
 const OFFLINE_PAGE = '/offline.html';
 

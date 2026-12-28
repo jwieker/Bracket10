@@ -24,3 +24,6 @@ export const {
   SessionRepository,
   RateLimitRepository,
 } = repos;
+
+export { cacheVersionRepository } from './cacheVersionRepository.js';
+export { dropCachedData } from './hierarchicalRepository.js';

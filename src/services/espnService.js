@@ -105,6 +105,8 @@ export async function fetchCompletedTournamentGames(dateStr = null) {
       team1DisplayName: winner.team?.displayName,
       team2DisplayName: loser.team?.displayName,
       winnerDisplayName: winner.team?.displayName,
+      winnerEspnId: winner.team?.id ?? null,
+      loserEspnId: loser.team?.id ?? null,
     });
   }
 
@@ -166,7 +168,13 @@ export async function fetchScheduledTournamentGames(dateStr) {
 // feature; every other event (NIT, later rounds, non-tournament games) is
 // reported back as excluded rather than silently dropped, per the plan's
 // "diagnostics, not disappear" requirement.
-const RECOGNIZED_ROUNDS = new Set(['First Four', '1st Round']);
+// The 76-team field renames the First Four to the "Opening Round". ESPN's
+// headline for it is not known yet, so both are admitted as 'First Four'.
+const RECOGNIZED_ROUNDS = new Map([
+  ['First Four', 'First Four'],
+  ['Opening Round', 'First Four'],
+  ['1st Round', '1st Round'],
+]);
 
 /**
  * @typedef {Object} NormalizedTournamentTeam
@@ -240,9 +248,12 @@ export async function fetchNormalizedTournamentEvents(dateStr) {
       continue;
     }
     const [, regionName, roundText] = headlineMatch;
-    const round = roundText.trim();
-    if (!RECOGNIZED_ROUNDS.has(round)) {
-      excluded.push({ espnEventId, reason: `unrecognized round "${round}"` });
+    const round = RECOGNIZED_ROUNDS.get(roundText.trim());
+    if (!round) {
+      excluded.push({
+        espnEventId,
+        reason: `unrecognized round "${roundText.trim()}"`,
+      });
       continue;
     }
 

@@ -49,12 +49,8 @@ export { buildEspnBracketPlan } from './espnTournamentPlanService.js';
 // Email Service
 export { getUnsentEmailEntries, markEmailsSent } from './emailService.js';
 
-// Cloud Service (GCP budget + deploy trigger for admin dashboard)
-export {
-  getBudgetStatus,
-  triggerProductionDeploy,
-  getCloudConsoleLinks,
-} from './cloudService.js';
+// Cloud Service (GCP budget + console links for admin dashboard)
+export { getBudgetStatus, getCloudConsoleLinks } from './cloudService.js';
 
 // View Service
 export {

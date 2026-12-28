@@ -12,6 +12,7 @@ import {
   espnTournamentSetupPage,
   previewEspnTournamentPlan,
   createTournamentFromEspn,
+  linkEspnTeam,
 } from '../src/controllers/tourneyController.js';
 
 vi.mock('../src/services/index.js', () => ({
@@ -27,7 +28,11 @@ vi.mock('../src/services/index.js', () => ({
 
 vi.mock('../src/repositories/index.js', () => ({
   gameRepository: { getAllTournamentDetails: vi.fn() },
-  tourneyRepository: { getAllRegionTypes: vi.fn() },
+  tourneyRepository: {
+    getAllRegionTypes: vi.fn(),
+    getYearOccupancy: vi.fn(),
+  },
+  teamRepository: { getAllSchools: vi.fn(), updateSchoolEspn: vi.fn() },
 }));
 
 // Mock module for module-based function that imports JSON
@@ -47,6 +52,7 @@ import {
 } from '../src/services/index.js';
 import {
   gameRepository,
+  teamRepository,
   tourneyRepository,
 } from '../src/repositories/index.js';
 import {
@@ -831,9 +837,9 @@ describe('createTournament', () => {
   });
 
   test('rejects an out-of-range or non-numeric firstFourCount without creating a bracket', async () => {
-    // parsePositiveInt(..., { defaultValue: 4, max: 8 }): 0 fails the positive
-    // check, 9 exceeds max, 'abc' is not a number, -1 is negative.
-    for (const firstFourCount of [0, 9, 'abc', -1, 2.5]) {
+    // parsePositiveInt(..., { defaultValue: 4, max: 16 }): 0 fails the positive
+    // check, 17 exceeds max, 'abc' is not a number, -1 is negative.
+    for (const firstFourCount of [0, 17, 'abc', -1, 2.5]) {
       createNewBracket.mockClear();
       const res = mockRes();
       await createTournament(
@@ -1218,6 +1224,8 @@ describe('espnTournamentSetupPage', () => {
       { regionID: 5, regionName: 'Final Four' },
       { regionID: 6, regionName: 'Championship' },
     ]);
+    teamRepository.getAllSchools.mockResolvedValue([]);
+    tourneyRepository.getYearOccupancy.mockResolvedValue({ occupied: false });
   });
 
   test('renders the setup page with the requested year and the 4 bracket regions in canonical order', async () => {
@@ -1225,6 +1233,11 @@ describe('espnTournamentSetupPage', () => {
     const res = mockRes();
     await espnTournamentSetupPage(req, res);
     expect(res.render).toHaveBeenCalledWith('espnTournamentSetup', {
+      schools: [],
+      dates: expect.objectContaining({ r1: ['2027-03-18', '2027-03-19'] }),
+      bracketExists: false,
+      existing: { occupied: false },
+      siteYear: expect.any(Number),
       year: 2027,
       bracketRegions: [
         { regionID: 1, regionName: 'East' },
@@ -1235,11 +1248,46 @@ describe('espnTournamentSetupPage', () => {
     });
   });
 
-  test('defaults to the current year when none is given', async () => {
+  test('defaults to the site season when no year is given', async () => {
     const req = { query: {}, method: 'GET', url: '/x' };
     const res = mockRes();
     await espnTournamentSetupPage(req, res);
-    expect(res.render.mock.calls[0][1].year).toBe(new Date().getFullYear());
+    // Tests pin the site season (src/config/app.js).
+    expect(res.render.mock.calls[0][1].year).toBe(2028);
+  });
+});
+
+describe('linkEspnTeam', () => {
+  const link = async (body) => {
+    const res = mockRes();
+    await linkEspnTeam(reqFor(body, '/admin/tournament/espn-link'), res);
+    return res;
+  };
+
+  beforeEach(() => {
+    teamRepository.getAllSchools.mockResolvedValue([
+      { sid: 1, name: 'Duke', espn: { logoURL: 'duke.png' } },
+      { sid: 2, name: 'Kansas', espn: { espnID: 2305 } },
+    ]);
+  });
+
+  test('adds the ESPN id and keeps the rest of the school ESPN fields', async () => {
+    const res = await link({ sid: 1, espnId: 150 });
+    expect(teamRepository.updateSchoolEspn).toHaveBeenCalledWith(1, {
+      logoURL: 'duke.png',
+      espnID: 150,
+    });
+    expect(res.json).toHaveBeenCalledWith({ sid: 1, espnID: 150 });
+  });
+
+  test.each([
+    ['an ESPN team another school holds', { sid: 1, espnId: 2305 }],
+    ['an unknown school', { sid: 99, espnId: 150 }],
+    ['a missing ESPN id', { sid: 1 }],
+  ])('refuses %s', async (_label, body) => {
+    const res = await link(body);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(teamRepository.updateSchoolEspn).not.toHaveBeenCalled();
   });
 });
 
@@ -1464,7 +1512,7 @@ describe('ESPN plan review boundary regressions', () => {
     buildEspnBracketPlan.mockResolvedValue(READY_PLAN);
   });
 
-  test.each([undefined, [], [0], [-1], [1.5], ['4'], [9], [2, 2]])(
+  test.each([undefined, [], [0], [-1], [1.5], ['4'], [17], [2, 2]])(
     'rejects invalid per-day counts %j before fetching or writing',
     async (playInCounts) => {
       const res = mockRes();
@@ -1497,13 +1545,13 @@ describe('ESPN plan review boundary regressions', () => {
     expect(buildEspnBracketPlan).not.toHaveBeenCalled();
   });
 
-  test('rejects a total over eight even when each daily count is valid', async () => {
+  test('rejects a total over sixteen even when each daily count is valid', async () => {
     const res = mockRes();
     await previewEspnTournamentPlan(
       reqFor(
         espnPlanBody({
           playInDates: ['20270318', '20270319'],
-          playInCounts: [5, 4],
+          playInCounts: [9, 8],
         }),
         '/admin/tournament/espn-plan',
       ),

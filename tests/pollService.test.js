@@ -11,6 +11,7 @@ const {
   updatePointsMock,
   fetchCompletedMock,
   getDateStrDaysAgoMock,
+  getAllSchoolsMock,
 } = vi.hoisted(() => ({
   gameRepoMock: {
     getActiveAndFutureGames: vi.fn(),
@@ -20,12 +21,14 @@ const {
   },
   updateTeamRecordsMock: vi.fn(),
   updatePointsMock: vi.fn(),
+  getAllSchoolsMock: vi.fn(),
   fetchCompletedMock: vi.fn(),
   getDateStrDaysAgoMock: vi.fn().mockReturnValue('20260516'),
 }));
 
 vi.mock('../src/repositories/index.js', () => ({
   gameRepository: gameRepoMock,
+  teamRepository: { getAllSchools: getAllSchoolsMock },
 }));
 vi.mock('../src/services/gameService.js', () => ({
   updateTeamRecords: updateTeamRecordsMock,
@@ -801,5 +804,33 @@ describe('runEspnPoll — durable recalc marker (failed recalcs are retried)', (
 
     await expect(runEspnPoll(2024)).rejects.toThrow('marker write failed');
     expect(updateTeamRecordsMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('runEspnPoll — a team the name map lacks', () => {
+  test('is matched by the ESPN id linked on its school', async () => {
+    gameRepoMock.getActiveAndFutureGames.mockResolvedValue([
+      { gameID: 1, round: 1, team1ID: 9001, team2ID: 9002, winner: null },
+    ]);
+    getAllSchoolsMock.mockResolvedValue([
+      { sid: 9001, espn: { espnID: 11 } },
+      { sid: 9002, espn: { espnID: 12 } },
+    ]);
+    fetchCompletedMock.mockResolvedValueOnce([
+      {
+        espnEventId: 'e1',
+        team1DisplayName: 'New School',
+        team2DisplayName: 'Other School',
+        winnerDisplayName: 'New School',
+        winnerEspnId: '11',
+        loserEspnId: '12',
+      },
+    ]);
+
+    const result = await runEspnPoll(2027, { dryRun: true });
+
+    expect(result.unmapped).toEqual([]);
+    expect(result.games[0]).toMatchObject({ winnerSID: 9001, loserSID: 9002 });
+    expect(getAllSchoolsMock).toHaveBeenCalledTimes(1);
   });
 });

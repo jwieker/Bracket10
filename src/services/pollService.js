@@ -1,4 +1,4 @@
-import { gameRepository } from '../repositories/index.js';
+import { gameRepository, teamRepository } from '../repositories/index.js';
 import { updateTeamRecords } from './gameService.js';
 import { updatePointsForAffectedEntries } from './pointsService.js';
 import {
@@ -6,6 +6,7 @@ import {
   getDateStrDaysAgo,
   loadTeamMap,
 } from './espnService.js';
+import { matchTeam } from './schoolMatchingService.js';
 import Logger from '../utils/logger.js';
 
 /**
@@ -113,13 +114,26 @@ export async function runEspnPoll(
   }
   // 3. Match each ESPN completed game to an unresolved DB game
   const gamesToWrite = [];
+  // The name map is checked in, so a team it lacks is matched by the ESPN id
+  // linked on its school instead: no map edit or job rebuild. Schools are only
+  // read when that happens.
+  let schools = null;
+  const resolveSID = async (displayName, espnId) => {
+    if (teamMap[displayName] != null) return teamMap[displayName];
+    if (espnId == null) return null;
+    schools ??= await teamRepository.getAllSchools();
+    return matchTeam({ displayName, espnId }, schools, teamMap).sID;
+  };
   for (const espnGame of espnGames) {
-    const winnerSID = teamMap[espnGame.winnerDisplayName];
+    const winnerSID = await resolveSID(
+      espnGame.winnerDisplayName,
+      espnGame.winnerEspnId,
+    );
     const loserDisplayName =
       espnGame.team1DisplayName === espnGame.winnerDisplayName
         ? espnGame.team2DisplayName
         : espnGame.team1DisplayName;
-    const loserSID = teamMap[loserDisplayName];
+    const loserSID = await resolveSID(loserDisplayName, espnGame.loserEspnId);
 
     if (winnerSID == null || loserSID == null) {
       const unmappedNames = [

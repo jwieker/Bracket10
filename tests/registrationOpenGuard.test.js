@@ -33,7 +33,13 @@ function handlersFor(path) {
 }
 
 function makeReq() {
-  return { ip: '203.0.113.7', body: {} };
+  const headers = { origin: 'http://localhost', host: 'localhost' };
+  return {
+    ip: '203.0.113.7',
+    body: {},
+    protocol: 'http',
+    get: (name) => headers[name.toLowerCase()],
+  };
 }
 
 function makeRes() {
@@ -108,7 +114,10 @@ describe('requireRegistrationOpen route guard', () => {
 
       expect(res.status).not.toHaveBeenCalled();
       expect(result.reachedController).toBe(true);
-      expect(runTransaction).toHaveBeenCalledTimes(1);
+      // Sign-up also spends the visitor's daily budget; the form page does not.
+      expect(runTransaction).toHaveBeenCalledTimes(
+        path === '/entryVerify' ? 2 : 1,
+      );
     });
 
     // A reorder putting createEntryLimiter first leaves every assertion above
@@ -116,7 +125,9 @@ describe('requireRegistrationOpen route guard', () => {
     // the Firestore bill changes, so the ordering has to be asserted on its own.
     test('the guard is registered before createEntryLimiter', () => {
       const handlers = handlersFor(path);
-      expect(handlers.indexOf(createEntryLimiter)).toBe(1);
+      expect(handlers.indexOf(createEntryLimiter)).toBe(
+        path === '/entryVerify' ? 2 : 1,
+      );
 
       // The guard is module-private in viewRoutes.js and can't be imported by
       // reference, so identify handler 0 by its behavior instead.

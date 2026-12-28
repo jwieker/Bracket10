@@ -1,6 +1,6 @@
 ---
 tags: [architecture, request-flows, trace, admin, user]
-updated: 2026-07-20
+updated: 2026-12-28
 ---
 
 # Request Flows — Full Architecture Trace
@@ -17,8 +17,9 @@ see `docs/architecture/security.md`.
 
 ```
 server.js
-  → middleware chain: APP_HOST canonical redirect → securityHeaders → static →
-    session (FirestoreStore) → json/urlencoded → compression → cacheDebug
+  → middleware chain: APP_HOST canonical redirect → securityHeaders →
+    compression → static → session (FirestoreStore) → json/urlencoded → cacheDebug
+    → freshData (after the home and info pages)
   → src/routes/*.js          (URL → guard middleware → controller)
   → src/controllers/*.js     (parse/validate input via controllerUtils, wrap in controllerWrapper)
   → src/services/*.js        (business logic; services/index.js is the barrel)
@@ -50,7 +51,8 @@ and vice versa. A participant session grants zero admin access.
 GET /                      indexController.index — state machine (comingsoon/registration/tournament)
 POST /newEntry             registrationController.groupVerifyfornewEntry → verifyGroupExists → render registration.ejs
 POST /entryVerify          registrationController.entryVerify
-                             → validates name/team/email + exactly 10 unique picks ("id, name" shape)
+                             → validates name/team/email + exactly 10 unique picks ("id, name" shape),
+                               all in the tournament and following the seed rule (pick N seeded N or lower)
                              → stages session pendingConfirmations[token] BEFORE the DB write (C7 ordering)
                              → viewService.createNewEntry → entryRepository
                              → redirect /entryConfirm?token=…
@@ -66,7 +68,7 @@ sequenceDiagram
 
     User->>VC: POST /entryVerify (profile + 10 picks)
     Note over VC: normalizeFirstFourPicks — FF picks mapped against LIVE round-0<br/>game state (unresolved → team1ID, resolved → winner)
-    Note over VC: Validates exactly 10 unique, well-formed "id, name" picks<br/>(uniqueness checked AFTER normalization)
+    Note over VC: Validates exactly 10 unique, well-formed "id, name" picks<br/>(uniqueness checked AFTER normalization),<br/>all in the tournament, seed rule (pick N seeded N or lower)
     VC->>VC: Stage session pendingConfirmations[token] BEFORE the DB write
     VC->>VS: createNewEntry(email, teamName, person, group, picks, year, maxPoints)
     VS->>VS: generateUniqueEntryId() — crypto.randomInt, ~48 bits, collision-checked
@@ -88,6 +90,8 @@ GET  /getFullGridCSV       same data, CSV download
 POST /calculateMaxPoints   pointsService.calculateMaxPossiblePoints (JSON)
 GET  /playground           playgroundController.getPlayground — client-side what-if, no writes
 ```
+For the current year, until the first round starts, the four page routes above (not
+`/calculateMaxPoints`) render `entriesHidden.ejs` without loading entries.
 All behind the in-memory `publicLimiter` (30/min/IP) except `/playground` and
 `/entryConfirm`.
 
@@ -101,6 +105,7 @@ POST /my-entry/verify      publicLimiter + Firestore verifyLimiter (10/10min key
 GET  /my-entry/edit        requires that exact session key → renderEntryEditor (myEditEntry.ejs)
 POST /my-entry/update      same key + isRegistrationOpen() → applyEntryUpdate
                              → normalizeFirstFourPicks (live FF state) → 10-unique-picks check
+                             → every pick in the tournament + seed rule (pick N seeded N or lower)
                              → re-reads stored entry; server-owned fields (email, groups, payment,
                                emailSent) come from the stored entry, never the form
 ```
@@ -225,8 +230,7 @@ Conferences:  GET /conferences, GET /viewConference, POST /updateConference, GET
               POST /addConference
 System:       POST /updateTotalPoints (full recalc + cache clear), POST /possibleRank, POST /changeYear,
               POST /clearCache, POST /clearGoogleSessions
-Cloud:        GET /admin/cloud (budget + console links), GET /admin/cloud/budget (force refresh),
-              POST /admin/cloud/deploy (triggers Cloud Build → Cloud Run rollout)
+Cloud:        GET /admin/cloud (budget + console links), GET /admin/cloud/budget (force refresh)
 ```
 
 ## 3. Automated flow — ESPN score polling
@@ -234,7 +238,7 @@ Cloud:        GET /admin/cloud (budget + console links), GET /admin/cloud/budget
 The production score-update path does **not** go through Express at all:
 
 ```
-Cloud Scheduler → Cloud Run Jobs API (IAM/OAuth) → jobs/espn-poll.js (POLL_YEAR env)
+Cloud Scheduler → Cloud Run Jobs API (IAM/OAuth) → jobs/espn-poll.js (current season)
   → pollService.runEspnPoll(year)
       → gameRepository.getActiveAndFutureGames → unresolved games keyed by "minSID-maxSID"
       → espnService.fetchCompletedTournamentGames (today + yesterday, deduped by espnEventId)

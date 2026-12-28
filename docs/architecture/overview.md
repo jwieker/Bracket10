@@ -1,6 +1,6 @@
 ---
 tags: [architecture, overview, components]
-updated: 2026-06-19
+updated: 2026-12-24
 ---
 
 # Architecture Overview — Component Map
@@ -70,7 +70,7 @@ layer names (see [`GUIDE.md`](../GUIDE.md) § Architecture & Layers).
   allowlist), `app`/`const` (tournament dates, scoring constants).
 - **Utils** (`src/utils/*`): `logger` (structured JSON — use instead of `console.log`),
   `errors`, `cacheUtils` (in-memory TTL caches and invalidation), `controllerUtils`,
-  `pointsUtils`.
+  `pointsUtils`, `gmailClient` (confirmation email send).
 
 ## Two entry points, shared core
 

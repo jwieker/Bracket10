@@ -6,9 +6,13 @@ import {
   cacheGet,
   cacheSet,
   cacheDel,
+  cacheMark,
   invalidateCache,
+  clearAllCache,
 } from '../utils/cacheUtils.js';
+import { LIVE_CACHE_SECONDS } from '../config/const.js';
 import { ValidationError } from '../utils/errors.js';
+import { cacheVersionRepository } from './cacheVersionRepository.js';
 
 // Entries whose only group is in this list are filtered out of standard listings.
 // Historically "Bad" was a sandbox group whose entries shouldn't appear in pick
@@ -54,7 +58,7 @@ const RESERVED_TEST_SID_MIN = 999990;
 
 // Years 9988+ are reserved for live-E2E fixtures (see
 // docs/private/development/testing.md § Data safety), mirroring the reserved
-// SID block above. `parseYear` caps a real season at currentYear + 1, so the
+// SID block above. `parseYear` caps a real season near the current year, so the
 // two ranges can never overlap — which is what makes the reserved block
 // structurally safe rather than safe-by-coincidence. Seeding a live test into
 // a real-looking year is safe only for as long as that year stays empty.
@@ -194,6 +198,77 @@ function byRegistrationOrder(a, b) {
   if (a.id < b.id) return -1;
   if (a.id > b.id) return 1;
   return 0;
+}
+
+// ─── Cache invalidation ───────────────────────────────────────────
+// Each write busts the caches that would otherwise serve its old data for a
+// full TTL on this instance. Other instances and the poll job can't reach them,
+// so the write also publishes a change for that year (cacheVersionRepository.js),
+// and web instances drop what changed (middleware/freshData.js). A write made
+// outside this file is only picked up when the TTL runs out.
+
+// After an entry's picks, points or groups change. groupTeams_, gameViewData_
+// and fullGridData_ embed per-entry picks, so the results page needs them
+// busted too (#303). entriesByEmail_ is cleared whole because a write may not
+// know every email it affects (#370). `deleted` also busts the Recently
+// Deleted list.
+function dropEntryCaches(year, { deleted = false } = {}) {
+  invalidateCache('groupTeams_');
+  invalidateCache('entriesForGroup_');
+  invalidateCache(`gameViewData_${year}_`);
+  invalidateCache(`fullGridData_${year}_`);
+  cacheDel(`allEntries_${year}`);
+  cacheDel(`entriesByNameRaw_${year}`);
+  if (deleted) cacheDel(`deletedEntries_${year}`);
+  invalidateCache('entriesByEmail_');
+}
+
+// After a game doc changes. `teamNames` when school records changed too;
+// `results` when the change shows on the results grid.
+function dropGameCaches(year, { teamNames = false, results = false } = {}) {
+  cacheDel(`tournamentDetails_${year}`);
+  cacheDel(`activeGames_${year}`);
+  cacheDel(`activeFutureGames_${year}`);
+  if (teamNames) cacheDel(`allTeamNames_${year}`);
+  if (results) {
+    invalidateCache(`gameViewData_${year}_`);
+    invalidateCache(`fullGridData_${year}_`);
+  }
+}
+
+// After a school record changes.
+function dropTeamCaches(year) {
+  cacheDel(`tournamentDetails_${year}`);
+  cacheDel(`allTeamNames_${year}`);
+}
+
+// Another process changed this year, in a way it doesn't say.
+function dropYearCaches(year) {
+  dropEntryCaches(year, { deleted: true });
+  dropGameCaches(year, { teamNames: true, results: true });
+  cacheDel(`allRegions_${year}`);
+  invalidateCache('yearsForGroup_');
+}
+
+/** Drops what this instance holds for one published change. */
+export function dropCachedData(field) {
+  if (field === 'all') clearAllCache();
+  else dropYearCaches(Number(field.replace('year_', '')));
+}
+
+async function clearEntryCaches(year, options) {
+  dropEntryCaches(year, options);
+  await cacheVersionRepository.publish(year);
+}
+
+async function clearGameCaches(year, options) {
+  dropGameCaches(year, options);
+  await cacheVersionRepository.publish(year);
+}
+
+async function clearTeamCaches(year) {
+  dropTeamCaches(year);
+  await cacheVersionRepository.publish(year);
 }
 
 // ─── Cached reference-data helpers ────────────────────────────────
@@ -395,6 +470,19 @@ async function _getCachedGroupNames() {
   return result;
 }
 
+/** The group document's link code, writing one from `makeCode` if it has none. */
+async function codeForGroupDoc(doc, makeCode) {
+  const { code } = doc.data();
+  if (code) return code;
+  return db.runTransaction(async (transaction) => {
+    const fresh = await transaction.get(doc.ref);
+    if (fresh.data().code) return fresh.data().code;
+    const candidate = makeCode();
+    transaction.update(doc.ref, { code: candidate });
+    return candidate;
+  });
+}
+
 // ─── EntryRepository ──────────────────────────────────────────────
 
 export class EntryRepository {
@@ -440,16 +528,8 @@ export class EntryRepository {
       }
       // Bust standings caches so targeted points updates (ESPN poll path,
       // which never calls clearAllCache) are visible immediately on THIS
-      // process. The poll job runs in its own container and web instances
-      // each keep a private cache, so cross-process freshness is bounded
-      // only by the cache TTLs (300s on all live-scoring keys).
-      invalidateCache('groupTeams_');
-      invalidateCache('entriesForGroup_');
-      invalidateCache(`gameViewData_${year}_`);
-      invalidateCache(`fullGridData_${year}_`);
-      cacheDel(`allEntries_${year}`);
-      cacheDel(`entriesByNameRaw_${year}`);
-      invalidateCache('entriesByEmail_');
+      // process, and publishes the change for the other web instances.
+      await clearEntryCaches(year);
     } catch (error) {
       Logger.error('Error in updateMultipleEntryPoints:', error);
       throw error;
@@ -492,6 +572,7 @@ export class EntryRepository {
     cacheDel(`allEntries_${year}`);
     cacheDel(`entriesByNameRaw_${year}`);
     invalidateCache('entriesByEmail_');
+    await cacheVersionRepository.publish(year);
   }
 
   async findEntriesByName(name, year = thisYear) {
@@ -580,16 +661,7 @@ export class EntryRepository {
       return true;
     });
     if (!changed) return;
-    invalidateCache('groupTeams_');
-    // gameViewData_ also holds per-entry picks — without this bust the
-    // results page keeps serving the deleted entry for a full TTL (#303).
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
-    invalidateCache('entriesForGroup_');
-    cacheDel(`allEntries_${year}`);
-    cacheDel(`entriesByNameRaw_${year}`);
-    cacheDel(`deletedEntries_${year}`);
-    invalidateCache('entriesByEmail_');
+    await clearEntryCaches(year, { deleted: true });
   }
 
   /**
@@ -612,14 +684,7 @@ export class EntryRepository {
       return true;
     });
     if (!changed) return false;
-    invalidateCache('groupTeams_');
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
-    invalidateCache('entriesForGroup_');
-    cacheDel(`allEntries_${year}`);
-    cacheDel(`entriesByNameRaw_${year}`);
-    cacheDel(`deletedEntries_${year}`);
-    invalidateCache('entriesByEmail_');
+    await clearEntryCaches(year, { deleted: true });
     return true;
   }
 
@@ -647,14 +712,7 @@ export class EntryRepository {
       return true;
     });
     if (!deleted) return;
-    invalidateCache('groupTeams_');
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
-    invalidateCache('entriesForGroup_');
-    cacheDel(`allEntries_${year}`);
-    cacheDel(`entriesByNameRaw_${year}`);
-    cacheDel(`deletedEntries_${year}`);
-    invalidateCache('entriesByEmail_');
+    await clearEntryCaches(year, { deleted: true });
   }
 
   /**
@@ -703,13 +761,7 @@ export class EntryRepository {
     // groupTeams_/gameViewData_ also hold per-entry picks — without these
     // busts the results page keeps serving the old picks for a full TTL
     // on the very instance that processed the edit.
-    invalidateCache('groupTeams_');
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
-    invalidateCache('entriesForGroup_');
-    cacheDel(`allEntries_${year}`);
-    cacheDel(`entriesByNameRaw_${year}`);
-    invalidateCache('entriesByEmail_');
+    await clearEntryCaches(year);
   }
 
   async updateEntryPicksWithSwaps(entryIds, swaps, year) {
@@ -744,13 +796,7 @@ export class EntryRepository {
       }
     } finally {
       // finally: bust caches even on partial commit failure so stale picks aren't served.
-      invalidateCache('groupTeams_');
-      invalidateCache(`gameViewData_${year}_`);
-      invalidateCache(`fullGridData_${year}_`);
-      invalidateCache('entriesForGroup_');
-      cacheDel(`allEntries_${year}`);
-      cacheDel(`entriesByNameRaw_${year}`);
-      invalidateCache('entriesByEmail_');
+      await clearEntryCaches(year);
     }
   }
 
@@ -771,13 +817,7 @@ export class EntryRepository {
       await Promise.all(commitPromises);
     } finally {
       // finally: bust caches even on partial commit failure so stale picks aren't served.
-      invalidateCache('groupTeams_');
-      invalidateCache(`gameViewData_${year}_`);
-      invalidateCache(`fullGridData_${year}_`);
-      invalidateCache('entriesForGroup_');
-      cacheDel(`allEntries_${year}`);
-      cacheDel(`entriesByNameRaw_${year}`);
-      invalidateCache('entriesByEmail_');
+      await clearEntryCaches(year);
     }
   }
 
@@ -865,6 +905,7 @@ export class ViewRepository {
     const cached = cacheGet(cacheKey);
     if (cached) return cached;
     Logger.debug('DB CALL: H.ViewRepository.getGroupTeams');
+    const mark = cacheMark();
     // No year filter — path-scoped. Only need array-contains.
     const snapshot = await yearCol(year, 'entries')
       .where('groups', 'array-contains', groupName)
@@ -880,7 +921,7 @@ export class ViewRepository {
         person: data.person,
         possPoints: data.possPoints,
       }));
-    cacheSet(cacheKey, result, 300);
+    cacheSet(cacheKey, result, LIVE_CACHE_SECONDS, mark);
     return result;
   }
 
@@ -929,6 +970,57 @@ export class ViewRepository {
     Logger.debug('DB CALL: H.ViewRepository.getAllGroups');
     return _getCachedGroupNames();
   }
+
+  /**
+   * Every group's name and link code, sorted by name. A group without a code
+   * gets one from `makeCode`, written to its own document: a document's ID is
+   * not always its name.
+   */
+  async listGroupCodes(makeCode) {
+    Logger.debug('DB CALL: H.ViewRepository.listGroupCodes');
+    const snapshot = await db.collection('groups').orderBy('name', 'asc').get();
+    return Promise.all(
+      snapshot.docs.map(async (doc) => ({
+        name: doc.data().name,
+        code: await codeForGroupDoc(doc, makeCode),
+      })),
+    );
+  }
+
+  /** One group's link code, or null if there is no such group. */
+  async ensureGroupCode(groupName, makeCode) {
+    const cacheKey = `groupCode_${groupName}`;
+    const cached = cacheGet(cacheKey);
+    if (cached) return cached;
+    Logger.debug('DB CALL: H.ViewRepository.ensureGroupCode');
+    // By name: a document's ID is not always its name.
+    const snapshot = await db
+      .collection('groups')
+      .where('name', '==', groupName)
+      .limit(1)
+      .get();
+    if (snapshot.empty) return null;
+    const code = await codeForGroupDoc(snapshot.docs[0], makeCode);
+    cacheSet(cacheKey, code, 86400); // a code never changes once stored
+    return code;
+  }
+
+  async findGroupNameByCode(code) {
+    const cacheKey = `groupByCode_${code}`;
+    const cached = cacheGet(cacheKey);
+    if (cached) return cached;
+    Logger.debug('DB CALL: H.ViewRepository.findGroupNameByCode');
+    const snapshot = await db
+      .collection('groups')
+      .where('code', '==', code)
+      .limit(1)
+      .get();
+    // Misses aren't cached: guessed codes would only fill the cache.
+    if (snapshot.empty) return null;
+    const { name } = snapshot.docs[0].data();
+    cacheSet(cacheKey, name, 86400);
+    return name;
+  }
 }
 
 // ─── GameRepository ───────────────────────────────────────────────
@@ -939,11 +1031,7 @@ export class GameRepository {
     // Resolving a game always releases any manual hold so a poll-skipped
     // game can be brought back into play by recording its result.
     await yearDoc(year, 'games', gameID).update({ winner, manualHold: false });
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
+    await clearGameCaches(year, { results: true });
   }
 
   /**
@@ -957,11 +1045,7 @@ export class GameRepository {
       winner: null,
       manualHold: true,
     });
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
+    await clearGameCaches(year, { results: true });
   }
 
   /**
@@ -1035,12 +1119,7 @@ export class GameRepository {
         }),
       );
     });
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
-    cacheDel(`allTeamNames_${year}`);
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
+    await clearGameCaches(year, { teamNames: true, results: true });
   }
 
   /**
@@ -1096,12 +1175,7 @@ export class GameRepository {
         );
       }
     });
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
-    cacheDel(`allTeamNames_${year}`);
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
+    await clearGameCaches(year, { teamNames: true, results: true });
   }
 
   // ── Pending points-recalc marker ──────────────────────────────
@@ -1149,16 +1223,12 @@ export class GameRepository {
   async setGameManualHold(gameID, hold, year = thisYear) {
     Logger.debug('DB CALL: H.GameRepository.setGameManualHold');
     await yearDoc(year, 'games', gameID).update({ manualHold: !!hold });
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
+    await clearGameCaches(year, { results: true });
   }
 
   /**
    * Uncached read of the First Four (round 0) games. Used by write-time pick
-   * normalization, which must see live winner state rather than the 300s
+   * normalization, which must see live winner state rather than the
    * tournamentDetails cache.
    */
   async getFirstFourGames(year = thisYear) {
@@ -1195,11 +1265,7 @@ export class GameRepository {
       });
     });
 
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
-    invalidateCache(`gameViewData_${year}_`);
-    invalidateCache(`fullGridData_${year}_`);
+    await clearGameCaches(year, { results: true });
   }
 
   async getActiveAndFutureGames(year = thisYear) {
@@ -1229,9 +1295,7 @@ export class GameRepository {
     // Matches TourneyRepository.deleteGamesByYear's cache busts (#432) — this
     // twin previously omitted them, so a deleted year could keep serving
     // stale cached games for up to 300s on the deleting instance.
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
+    await clearGameCaches(year);
   }
 
   async deleteSchoolRecordsByYear(year) {
@@ -1243,8 +1307,7 @@ export class GameRepository {
     const batch = db.batch();
     snapshot.docs.forEach((doc) => batch.delete(doc.ref));
     await batch.commit();
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`allTeamNames_${year}`);
+    await clearTeamCaches(year);
   }
 
   /**
@@ -1338,9 +1401,7 @@ export class GameRepository {
         groups: data.groups || (data.group ? [data.group] : []),
       }));
 
-    // 300s: holds live totalPoints. In-process busts (updateMultipleEntryPoints
-    // et al.) don't reach the poll container or sibling web instances, so the
-    // TTL is the real cross-process freshness bound.
+    // 300s: holds live totalPoints. A published change drops it sooner.
     cacheSet(cacheKey, result, 300);
     return result;
   }
@@ -1369,8 +1430,7 @@ export class GameRepository {
         groups: data.groups || (data.group ? [data.group] : []),
       }));
 
-    // 300s: holds live totalPoints — see getEntriesForGroup for why the TTL
-    // (not cache busting) is the cross-process freshness bound.
+    // 300s: holds live totalPoints — see getEntriesForGroup.
     cacheSet(cacheKey, result, 300);
     return result;
   }
@@ -1407,10 +1467,8 @@ export class GameRepository {
         return (a.regionName || '').localeCompare(b.regionName || '');
       });
 
-    // 300s, not 24h: points/gameStatus are live scoring data. The poll job
-    // writes them from a separate container whose cache busts never reach
-    // web instances, so a long TTL here let admin ranking views compute
-    // from team records up to a day old.
+    // 300s, not 24h: points/gameStatus are live scoring data. A published
+    // change drops it sooner; a write that publishes nothing shows when it ends.
     cacheSet(cacheKey, result, 300);
     return result;
   }
@@ -1487,6 +1545,7 @@ export class GameRepository {
     const cacheKey = `tournamentDetails_${year}`;
     const cached = cacheGet(cacheKey);
     if (cached) return cached;
+    const mark = cacheMark();
 
     const [gamesSnap, recordsSnap, regionsSnap] = await Promise.all([
       yearCol(year, 'games').get(),
@@ -1548,8 +1607,8 @@ export class GameRepository {
     );
 
     const result = { allGames, activeGames, teams, regions };
-    // Cache for 5 minutes — same ttl as getActiveGames since it contains live game state
-    cacheSet(cacheKey, result, 300);
+    // Live game state: a published change drops it before the TTL.
+    cacheSet(cacheKey, result, LIVE_CACHE_SECONDS, mark);
     return result;
   }
 
@@ -1700,20 +1759,11 @@ export class GameRepository {
     }
 
     await ref.update(updatePayload);
-    invalidateCache('groupTeams_');
-    invalidateCache(`gameViewData_${entry.year}_`);
-    invalidateCache(`fullGridData_${entry.year}_`);
-    invalidateCache('entriesForGroup_');
-    cacheDel(`allEntries_${entry.year}`);
-    cacheDel(`entriesByNameRaw_${entry.year}`);
-    // An admin can edit an entry that is currently soft-deleted; the Recently
-    // Deleted list renders person/teamName/email/groups, all writable here.
-    cacheDel(`deletedEntries_${entry.year}`);
-    // email can change here (updatePayload.email above), and we cache getEntriesByEmail
-    // per-email — a per-key bust would need the OLD email too, which this method doesn't
-    // read, so clear the whole entriesByEmail_ cache rather than risk serving either the
-    // old or new owner a stale list (#370).
-    invalidateCache('entriesByEmail_');
+    // `deleted`: an admin can edit an entry that is currently soft-deleted, and
+    // the Recently Deleted list renders person/teamName/email/groups. The email
+    // can change too, which is why the helper clears all of entriesByEmail_
+    // rather than one per-email key (#370).
+    await clearEntryCaches(entry.year, { deleted: true });
   }
 }
 
@@ -1765,6 +1815,7 @@ export class TourneyRepository {
     // Also bust the 24h getAllRegions/_getCachedRegions cache (#377) — otherwise
     // a prior read for this year keeps serving the stale pre-write region list.
     cacheDel(`allRegions_${year}`);
+    await cacheVersionRepository.publish(year);
   }
 
   /**
@@ -1934,10 +1985,7 @@ export class TourneyRepository {
     // guarantees the batch wrote nothing either.
     await batch.commit();
 
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
-    cacheDel(`allTeamNames_${year}`);
+    await clearGameCaches(year, { teamNames: true });
     cacheDel(`allRegions_${year}`);
 
     return { writeCount: totalWrites };
@@ -1984,9 +2032,7 @@ export class TourneyRepository {
     const batch = db.batch();
     snapshot.docs.forEach((doc) => batch.delete(doc.ref));
     await batch.commit();
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
+    await clearGameCaches(year);
   }
 
   async deleteSchoolRecordsByYear(year) {
@@ -1998,8 +2044,7 @@ export class TourneyRepository {
     const batch = db.batch();
     snapshot.docs.forEach((doc) => batch.delete(doc.ref));
     await batch.commit();
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`allTeamNames_${year}`);
+    await clearTeamCaches(year);
   }
 
   async deleteRegionsByYear(year) {
@@ -2015,6 +2060,7 @@ export class TourneyRepository {
     // Also bust the 24h getAllRegions/_getCachedRegions cache (#377) — otherwise
     // a prior read for this year keeps serving the stale pre-delete region list.
     cacheDel(`allRegions_${year}`);
+    await cacheVersionRepository.publish(year);
   }
 
   async deleteTournamentDoc(year) {
@@ -2053,9 +2099,7 @@ export class TourneyRepository {
       );
     }
     await batch.commit();
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
+    await clearGameCaches(year);
   }
 
   async insertFirstFourSchoolRecords(records, year) {
@@ -2088,8 +2132,7 @@ export class TourneyRepository {
       );
     }
     await batch.commit();
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`allTeamNames_${year}`);
+    await clearTeamCaches(year);
   }
 
   /**
@@ -2106,9 +2149,7 @@ export class TourneyRepository {
       batch.delete(yearDoc(year, 'games', game.gameID));
     }
     await batch.commit();
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`activeGames_${year}`);
-    cacheDel(`activeFutureGames_${year}`);
+    await clearGameCaches(year);
   }
 
   async insertMultipleGamesWithoutTeams(gamesWithoutTeams) {
@@ -2137,9 +2178,7 @@ export class TourneyRepository {
     await batch.commit();
     if (gamesWithoutTeams.length > 0) {
       const year = gamesWithoutTeams[0][2];
-      cacheDel(`tournamentDetails_${year}`);
-      cacheDel(`activeGames_${year}`);
-      cacheDel(`activeFutureGames_${year}`);
+      await clearGameCaches(year);
     }
   }
 
@@ -2169,9 +2208,7 @@ export class TourneyRepository {
     await batch.commit();
     if (gamesWithTeams.length > 0) {
       const year = gamesWithTeams[0][2];
-      cacheDel(`tournamentDetails_${year}`);
-      cacheDel(`activeGames_${year}`);
-      cacheDel(`activeFutureGames_${year}`);
+      await clearGameCaches(year);
     }
   }
 
@@ -2219,9 +2256,7 @@ export class TourneyRepository {
     await batch.commit();
     if (gamesWithTeams.length > 0) {
       const year = gamesWithTeams[0][2];
-      cacheDel(`tournamentDetails_${year}`);
-      cacheDel(`activeGames_${year}`);
-      cacheDel(`activeFutureGames_${year}`);
+      await clearGameCaches(year);
     }
   }
 
@@ -2255,8 +2290,7 @@ export class TourneyRepository {
     await batch.commit();
     if (schoolRecords.length > 0) {
       const year = schoolRecords[0].year;
-      cacheDel(`tournamentDetails_${year}`);
-      cacheDel(`allTeamNames_${year}`);
+      await clearTeamCaches(year);
     }
   }
 
@@ -2300,8 +2334,7 @@ export class TourneyRepository {
     await batch.commit();
     if (schoolRecords.length > 0) {
       const year = schoolRecords[0].year;
-      cacheDel(`tournamentDetails_${year}`);
-      cacheDel(`allTeamNames_${year}`);
+      await clearTeamCaches(year);
     }
   }
 }
@@ -2326,8 +2359,7 @@ export class TeamRepository {
       return true;
     });
     if (updated) {
-      cacheDel(`allTeamNames_${year}`);
-      cacheDel(`tournamentDetails_${year}`);
+      await clearTeamCaches(year);
     }
   }
 
@@ -2347,8 +2379,7 @@ export class TeamRepository {
       return true;
     });
     if (updated) {
-      cacheDel(`allTeamNames_${year}`);
-      cacheDel(`tournamentDetails_${year}`);
+      await clearTeamCaches(year);
     }
   }
 
@@ -2377,8 +2408,7 @@ export class TeamRepository {
       const { canonicalDocId: docId, ...canonicalData } = data;
       transaction.set(yearDoc(year, 'schoolRecords', docId), canonicalData);
     });
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`allTeamNames_${year}`);
+    await clearTeamCaches(year);
     cacheDel(`activeGames_${year}`);
   }
 
@@ -2396,8 +2426,7 @@ export class TeamRepository {
       const { canonicalDocId } = ffDoc.data();
       transaction.delete(yearDoc(year, 'schoolRecords', canonicalDocId));
     });
-    cacheDel(`tournamentDetails_${year}`);
-    cacheDel(`allTeamNames_${year}`);
+    await clearTeamCaches(year);
     cacheDel(`activeGames_${year}`);
   }
 

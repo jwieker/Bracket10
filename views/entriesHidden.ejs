@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <%- include('partials/header') %>
+</head>
+
+<body>
+    <div class="container pt-4" style="max-width: 32rem;">
+        <div class="card p-4">
+            <h1 class="fs-4 fw-bold"><%= name %></h1>
+            <p class="mb-3">People and picks will be viewable when the first round starts.</p>
+            <% if (locals.joinUrl) { %>
+                <a class="btn btn-primary mb-3" href="<%= joinUrl %>">Join this group</a>
+            <% } %>
+
+            <% if (pastYears.length) { %>
+                <form action="/gameView" method="post" class="d-flex gap-2">
+                    <input type="hidden" name="game" value="<%= name %>">
+                    <select class="form-select w-auto" name="year" aria-label="Tournament year">
+                        <% pastYears.forEach(function (year) { %>
+                            <option value="<%= year %>"><%= year %></option>
+                        <% }); %>
+                    </select>
+                    <button class="btn btn-outline-secondary" type="submit">View past year</button>
+                </form>
+            <% } %>
+        </div>
+    </div>
+
+    <div>
+        <%- include('partials/rulesModal') %> <%- include('partials/scripts') %>
+    </div>
+</body>
+
+</html>
