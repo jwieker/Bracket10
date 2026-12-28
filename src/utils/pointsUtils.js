@@ -94,7 +94,7 @@ function getCachedRelativeMin(
 
 function getHighestPlace(
   entry,
-  allBobEntries,
+  allEntries,
   otherMinCaches = null,
   sortedGames = null,
   incomingGames = null,
@@ -117,7 +117,7 @@ function getHighestPlace(
     );
   const uniquePotentialCache = new Map();
 
-  for (const otherEntry of allBobEntries) {
+  for (const otherEntry of allEntries) {
     if (otherEntry.entryID === entry.entryID) continue;
 
     // ── Early-exit bounds checks ──

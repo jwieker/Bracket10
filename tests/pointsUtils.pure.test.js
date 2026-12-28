@@ -84,7 +84,7 @@ describe('pointsUtils', () => {
           ['game2'], // B
         ],
       };
-      const allBobEntries = [
+      const allEntries = [
         entry, // skips itself
         {
           entryID: '2',
@@ -119,7 +119,7 @@ describe('pointsUtils', () => {
         },
       ];
 
-      const res = getHighestPlace(entry, allBobEntries);
+      const res = getHighestPlace(entry, allEntries);
       expect(res.highestPlace).toBe(3); // 4 and 5 beat it
       expect(res.ties).toBe(1); // 2 ties
     });

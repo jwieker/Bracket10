@@ -111,7 +111,7 @@ describe('playgroundService', () => {
       {
         id: 1,
         person: 'Family',
-        teamName: 'Bob Pick',
+        teamName: 'Alex Pick',
         picks: [9901, 103],
         totalPoints: 10,
         rank: 1,
@@ -123,13 +123,13 @@ describe('playgroundService', () => {
     mockGameRepository.getAllTournamentDetails.mockResolvedValue(mockDetails);
     buildFullGridDataMock.mockResolvedValue({ groupData: mockGroupData });
 
-    const result = await buildPlaygroundData('BobGroup', 2024);
+    const result = await buildPlaygroundData('HouseGroup', 2024);
 
     expect(mockGameRepository.getAllTournamentDetails).toHaveBeenCalledWith(
       2024,
     );
     expect(buildFullGridDataMock).toHaveBeenCalledWith(
-      'BobGroup',
+      'HouseGroup',
       2024,
       mockDetails,
     );
@@ -139,7 +139,7 @@ describe('playgroundService', () => {
       {
         id: 1,
         person: 'Family',
-        teamName: 'Bob Pick',
+        teamName: 'Alex Pick',
         picks: [9901, 103],
         totalPoints: 10,
         rank: 1,

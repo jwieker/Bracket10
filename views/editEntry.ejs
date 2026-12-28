@@ -86,7 +86,7 @@
                         <div class="form-text text-muted">Select all groups this entry belongs to.</div>
                     </div>
 
-                    <% if (typeof fromAdmin !=='undefined' && fromAdmin && (entryData.groups || []).includes('Bob')) {
+                    <% if (typeof fromAdmin !=='undefined' && fromAdmin && (entryData.groups || []).includes(name)) {
                         %>
                         <div class="container pb-3 border rounded p-3 bg-light">
                             <h5>Admin: Payment Tracking</h5>

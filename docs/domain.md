@@ -13,7 +13,7 @@ Core concepts and vocabulary for the bracket application. Use these definitions 
 * **Game**: Matchup between two Teams in a Tournament. One winner advances; one loser is eliminated. Stored at `tournaments/{year}/games/{gameID}`.
 * **Team (School)**: Represented statically in `school` collection and dynamically in `tournaments/{year}/schoolRecords/{DocID}`. Doc IDs are canonical (`{regionID}_{seed}`) or First Four (`ff_{gameID}_{slot}`).
 * **Entry**: Exactly **10 Teams** picked by a user. Stored at `tournaments/{year}/entries/{entryId}`.
-* **Group**: Collection of Entries competing together. Stored in `groups` collection. Example: **"Bob"**.
+* **Group**: Collection of Entries competing together. Stored in `groups` collection. Example: **"House"**.
 * **Conference**: College athletic conference (e.g. SEC, ACC). Stored in `conferences` collection.
 
 ## Points System

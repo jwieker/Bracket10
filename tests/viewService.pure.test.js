@@ -477,7 +477,7 @@ describe('getGroupTeamDetails', () => {
         picks: [2],
         person: 'Family',
         groups: ['Test'],
-        email: 'bob@test.com',
+        email: 'alex@test.com',
       },
     ]);
 
@@ -486,7 +486,7 @@ describe('getGroupTeamDetails', () => {
     const entry = groupTeams[0];
     expect(entry.teamName).toBe('My Team');
     expect(entry.person).toBe('Family');
-    expect(entry.email).toBe('bob@test.com');
+    expect(entry.email).toBe('alex@test.com');
     expect(entry.picks).toEqual([2]);
   });
 
