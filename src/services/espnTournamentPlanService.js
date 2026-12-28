@@ -47,7 +47,7 @@ export async function buildEspnBracketPlan({
   ];
   if (distinctDates.length === 0) {
     throw new ValidationError(
-      'At least one play-in or 1st Round date is required',
+      'At least one Opening Round or 1st Round date is required',
       'dates',
     );
   }
@@ -107,7 +107,7 @@ export async function buildEspnBracketPlan({
       if (!Number.isFinite(timestamp)) {
         dailyDiagnostics.push({
           code: 'missing-play-in-date',
-          message: 'A play-in game has no valid scheduled date.',
+          message: 'An Opening Round game has no valid scheduled date.',
         });
         continue;
       }
@@ -121,7 +121,7 @@ export async function buildEspnBracketPlan({
       if (!playInDates.includes(date)) {
         dailyDiagnostics.push({
           code: 'unexpected-play-in-date',
-          message: `A play-in game is scheduled on an unconfigured date (${date}).`,
+          message: `An Opening Round game is scheduled on an unconfigured date (${date}).`,
         });
       }
     }
@@ -133,7 +133,7 @@ export async function buildEspnBracketPlan({
       if (found !== playInCounts[index]) {
         dailyDiagnostics.push({
           code: 'daily-play-in-count-mismatch',
-          message: `${date}: expected ${playInCounts[index]} play-in games, found ${found}.`,
+          message: `${date}: expected ${playInCounts[index]} Opening Round games, found ${found}.`,
         });
       }
     });
@@ -164,21 +164,42 @@ export async function buildEspnBracketPlan({
     if (event.round === 'First Four' && event.completed) {
       infoDiagnostics.push({
         code: 'completed-play-in',
-        message: `${event.team1.displayName} / ${event.team2.displayName}: this play-in is already completed on ESPN. Creation leaves its result unresolved; record the result with the existing admin controls or the configured poll job.`,
+        message: `${event.team1.displayName} / ${event.team2.displayName}: this Opening Round game is already completed on ESPN. Creation leaves its result unresolved; record the result with the existing admin controls or the configured poll job.`,
         espnEventId: event.espnEventId,
       });
     }
   }
   const blockingDiagnostics = [
     ...dailyDiagnostics,
-    ...matchDiagnostics,
+    ...matchDiagnostics.map((d) => ({ ...d, message: d.reason })),
     ...assembled.diagnostics,
   ];
   const ready = assembled.ready && blockingDiagnostics.length === 0;
 
+  // Every real team ESPN listed, once, so the setup page can show how many
+  // matched and offer a school picker for the rest.
+  const teams = new Map();
+  for (const event of matchedEvents) {
+    for (const team of [event.team1, event.team2]) {
+      if (team.matchMethod === 'placeholder') continue;
+      teams.set(team.espnId ?? team.displayName, {
+        espnId: team.espnId,
+        displayName: team.displayName,
+        seed: team.seed,
+        regionName: event.regionName,
+        matchMethod: team.matchMethod,
+      });
+    }
+  }
+  const unmatchedTeams = [...teams.values()].filter((team) =>
+    ['unresolved', 'conflict'].includes(team.matchMethod),
+  );
+
   return {
     ready,
     year: assembled.year,
+    teamCount: teams.size,
+    unmatchedTeams,
     gamesData: ready ? assembled.gamesData : null,
     firstFourData: ready ? assembled.firstFourData : null,
     playInCount: assembled.playInCount,

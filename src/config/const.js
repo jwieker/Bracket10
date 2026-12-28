@@ -1,5 +1,15 @@
+// The play-in games were the First Four through 2026.
+export const openingRoundName = (year) =>
+  Number(year) >= 2027 ? 'Opening Round' : 'First Four';
+
 export const TOURNAMENT_ROUNDS = {
-  0: { roundPoints: 0, points: 0, loserPoints: 0, wins: 0, name: 'First Four' },
+  0: {
+    roundPoints: 0,
+    points: 0,
+    loserPoints: 0,
+    wins: 0,
+    name: 'Opening Round',
+  },
   1: {
     roundPoints: 2,
     points: 2,
@@ -42,3 +52,7 @@ export function getRoundPointsArray() {
     .filter(([round]) => Number(round) > 0)
     .map(([, r]) => r.roundPoints);
 }
+
+// How long live tournament data stays cached. A change drops it sooner (see the
+// cache section of hierarchicalRepository.js).
+export const LIVE_CACHE_SECONDS = 3600;

@@ -223,7 +223,7 @@
         <div class="mini">
           <div class="ic">📡</div>
           <h4>Live ESPN score polling</h4>
-          <p>During the tournament a scheduled job pulls completed-game scores from ESPN every 15 minutes and updates winners + points with no human in the loop.</p>
+          <p>During the tournament a scheduled job pulls completed-game scores from ESPN every 5 minutes and updates winners + points with no human in the loop.</p>
         </div>
         <div class="mini">
           <div class="ic">🏆</div>
@@ -821,7 +821,7 @@
       <h2>ESPN score polling</h2>
       <p class="lead">Game results update themselves via ESPN's free, unauthenticated scoreboard API.</p>
       <p>
-        During the tournament, two Cloud Scheduler jobs fire <code>every 15 minutes</code> within active game
+        During the tournament, two Cloud Scheduler jobs fire <code>every 5 minutes</code> within active game
         windows. Each fires a Cloud Run Job (authenticated by IAM, no shared secret) that runs
         <code>jobs/espn-poll.js</code> — a process completely separate from the web app, but reusing the same
         services and repositories.
@@ -835,7 +835,7 @@
           <g text-anchor="middle" font-weight="700">
             <rect x="20"  y="30" width="150" height="50" rx="10" fill="#fbf0cf" stroke="#e6cd72"/>
             <text x="95" y="52" fill="#6b5306" font-size="12.5">Cloud Scheduler</text>
-            <text x="95" y="68" fill="#8a6c10" font-size="10">every 15 min · windows</text>
+            <text x="95" y="68" fill="#8a6c10" font-size="10">every 5 min · windows</text>
 
             <rect x="215" y="30" width="160" height="50" rx="10" fill="#e7edf3" stroke="#c2ccd6"/>
             <text x="295" y="52" fill="#33506b" font-size="12.5">Cloud Run Job</text>
@@ -883,12 +883,10 @@
       </div>
 
       <h3>The scheduler jobs</h3>
-      <table>
-        <tr><th>Job</th><th>Schedule (cron)</th><th>Window (ET)</th></tr>
-        <tr><td><code>espn-poll-day</code></td><td><code>*/15 17-23 * 3-4 0,4,5,6</code></td><td>Thu–Sun, 5 PM – midnight</td></tr>
-        <tr><td><code>espn-poll-night</code></td><td><code>*/15 0-1 * 3-4 0,1,5,6</code></td><td>Fri–Mon, midnight – 2 AM</td></tr>
-      </table>
-      <div class="note"><strong>Cost note:</strong> these jobs are a source of Cloud Run egress cost. They're scoped tightly to March–April game windows and should be disabled or slowed when the tournament isn't active.</div>
+      <p>
+        Cloud Scheduler jobs run the poll job every 5 minutes on game days. Their schedules are managed in
+        Google Cloud and need new dates each year (<code>docs/tournament/espn-setup.md</code>, Step 6).
+      </p>
 
       <h3>Manual hold — undo vs. the poll</h3>
       <p>
@@ -974,7 +972,7 @@
           <line x1="170" y1="212" x2="248" y2="212" stroke="#c4421a" stroke-width="1.8" marker-end="url(#cArrowR)"/>
           <line x1="450" y1="212" x2="538" y2="212" stroke="#c4421a" stroke-width="1.8" marker-end="url(#cArrowR)"/>
         </svg>
-        <div class="cap">Repositories own invalidation: writes bust the relevant cache keys automatically, so reads can't go stale.</div>
+        <div class="cap">Repositories own invalidation: writes bust the relevant cache keys automatically. Writes to entries, games, school records and regions also publish a change that other instances pick up within 30 seconds.</div>
       </div>
 
       <h3>Cached methods reference</h3>
@@ -982,11 +980,11 @@
         <tr><th>Method (layer)</th><th>Key pattern</th><th>TTL</th><th>Busted by</th></tr>
         <tr><td><code>getActiveGames</code></td><td><code>activeGames_{year}</code></td><td>5 min</td><td>game write</td></tr>
         <tr><td><code>getActiveAndFutureGames</code></td><td><code>activeFutureGames_{year}</code></td><td>5 min</td><td>game write</td></tr>
-        <tr><td><code>getAllTournamentDetails</code></td><td><code>tournamentDetails_{year}</code></td><td>5 min</td><td>game write</td></tr>
+        <tr><td><code>getAllTournamentDetails</code></td><td><code>tournamentDetails_{year}</code></td><td>1 h</td><td>game write</td></tr>
         <tr><td><code>getTournamentTeams</code></td><td><code>allTeamNames_{year}</code></td><td>24 h</td><td>schoolRecord write</td></tr>
         <tr><td><code>getAllEntries</code></td><td><code>allEntries_{year}</code></td><td>30 min</td><td>entry write</td></tr>
-        <tr><td><code>getGroupTeams</code></td><td><code>groupTeams_{group}_{year}</code></td><td>5 min</td><td>entry or points write</td></tr>
-        <tr><td><code>buildGameViewData</code> (service)</td><td><code>gameViewData_{year}_{group}</code></td><td>5 min</td><td>game/entry/points write</td></tr>
+        <tr><td><code>getGroupTeams</code></td><td><code>groupTeams_{group}_{year}</code></td><td>1 h</td><td>entry or points write</td></tr>
+        <tr><td><code>buildGameViewData</code> (service)</td><td><code>gameViewData_{year}_{group}</code></td><td>1 h</td><td>game/entry/points write</td></tr>
         <tr><td><code>getAllSchools</code> / <code>getAllConferences</code></td><td><code>allSchools</code> / <code>allConferences</code></td><td>24 h</td><td>school/conf write</td></tr>
       </table>
 
@@ -1095,10 +1093,10 @@
     <div class="card">
       <span class="kicker">Operations</span>
       <h2>Deployment</h2>
-      <p class="lead">Push to <code>main</code> → Cloud Build → Cloud Run. Scales to zero when idle.</p>
+      <p class="lead">Cloud Build → Cloud Run. Scales to zero when idle.</p>
       <p>
-        The app runs on <strong>Google Cloud Run</strong>, deployed automatically when a commit lands on
-        <code>main</code> via Cloud Build. Because Cloud Run scales to zero, the app costs essentially nothing
+        The app runs on <strong>Google Cloud Run</strong>, deployed by running a Cloud Build trigger on
+        <code>main</code>. Because Cloud Run scales to zero, the app costs essentially nothing
         when no one is using it — the whole architecture is designed around a <strong>$0/month off-season</strong>
         cost contract.
       </p>
@@ -1173,7 +1171,7 @@ gcloud firestore fields ttls update expireAt \
         <code>/admin/cloud</code> surfaces live operational cost: it calls the Cloud Billing Budgets API for
         configured caps, and queries the BigQuery billing export for live month-to-date spend (computed as
         <code>cost + SUM(credits.amount)</code> to net out free-tier discounts), all cached one hour in-process.
-        A "Launch to Production" button triggers a Cloud Build run, guarded by <code>requireSiteAdmin</code> + CSRF.
+        It links to the Cloud Build triggers page, where deploys are started.
       </p>
     </div>
   </section>

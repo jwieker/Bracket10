@@ -11,8 +11,13 @@ import {
 } from './pointsService.js';
 
 import { thisYear, isRegistrationOpen } from '../config/app.js';
-import { getRoundPointsArray } from '../config/const.js';
-import { cacheGet, cacheSet } from '../utils/cacheUtils.js';
+import {
+  getRoundPointsArray,
+  openingRoundName,
+  LIVE_CACHE_SECONDS,
+} from '../config/const.js';
+import { cacheGet, cacheSet, cacheMark } from '../utils/cacheUtils.js';
+import { withSmallLogo } from '../utils/logoUtils.js';
 import Logger from '../utils/logger.js';
 import { ValidationError } from '../utils/errors.js';
 import { randomInt } from 'node:crypto';
@@ -99,7 +104,7 @@ function addTeamProgressforGroup(groupTeams, allTournamentTeams) {
 
   for (const team of groupTeams) {
     // `pickNames` entries are resolved through a Map over the tournament teams,
-    // which come from the 300s `tournamentDetails_` cache and are shared by
+    // which come from the `tournamentDetails_` cache and are shared by
     // reference across concurrent requests and across groups. `pickPoints`
     // below is derived per entry, so copy before deriving instead of stamping
     // the shared objects — the same invariant addPickCount documents.
@@ -206,7 +211,7 @@ async function getGroupRegistrationData(groupName, year = thisYear) {
         combinedFFOptions.push({
           sID: team1.sID,
           nameNick: `${team1.nameNick} / ${team2.nameNick}`,
-          mascot: 'First Four',
+          mascot: openingRoundName(year),
           seed: team1.seed,
           regionName: team1.regionName,
           isFirstFour: true,
@@ -258,7 +263,7 @@ async function getGroupRegistrationData(groupName, year = thisYear) {
  *
  * This is what makes "whoever you pick, you get the winner" unconditional:
  * a submission from a stale form (rendered before the game resolved) or
- * validated against the 300s-cached registration team list still lands on
+ * validated against the cached registration team list still lands on
  * the correct sID, instead of stranding the entry on an eliminated team.
  * Reads the round-0 games uncached (≤4 tiny docs) for exactly that reason.
  *
@@ -284,30 +289,49 @@ async function normalizeFirstFourPicks(picksIds, year = thisYear) {
 }
 
 /**
- * Validates that every pick is a real team in the given tournament/group.
- * Throws ValidationError on the first invalid pick (or an unknown group).
+ * The entry rule: pick N must be seeded N or lower on the bracket, so a lineup
+ * holds at most N teams seeded 1 to N. The order submitted does not matter.
+ */
+function validateSeedSpread(seeds) {
+  const sorted = seeds.map(Number).sort((a, b) => a - b);
+  const allowed = sorted.findIndex((seed, i) => !(seed >= i + 1));
+  if (allowed === -1) return;
+  throw new ValidationError(
+    allowed === 1
+      ? 'You can pick only one 1 seed.'
+      : `You can pick at most ${allowed} teams seeded 1 to ${allowed}.`,
+  );
+}
+
+/**
+ * Validates that every pick is a real team in the given tournament/group and
+ * that together they follow the seed rule. Throws ValidationError on the first
+ * invalid pick (or an unknown group).
  */
 async function validateEntryPicks(picksIds, year, groupName) {
   const registrationData = await getGroupRegistrationData(groupName, year);
   if (!registrationData || !registrationData.teamData) {
     throw new ValidationError('Invalid tournament or group.');
   }
-  const validSIDs = new Set(registrationData.teamData.map((t) => t.sID));
+  const seedBySID = new Map(
+    registrationData.teamData.map((t) => [t.sID, t.seed]),
+  );
   for (let i = 0; i < picksIds.length; i++) {
     const pickId = picksIds[i];
-    if (!validSIDs.has(pickId)) {
+    if (!seedBySID.has(pickId)) {
       throw new ValidationError(
         `Pick ${i + 1} is not a valid team in this tournament.`,
       );
     }
   }
+  validateSeedSpread(picksIds.map((id) => seedBySID.get(id)));
 }
 
 /**
  * Full participant-submission pick pipeline, shared by the new-entry
  * (registration) and self-service edit flows: maps First Four picks to live
- * game state, enforces exactly 10 unique picks, and validates every pick is a
- * real team in the group. Returns the normalized pick IDs. Throws
+ * game state, enforces exactly 10 unique picks, validates every pick is a real
+ * team in the group, and enforces the seed rule. Returns the normalized pick IDs. Throws
  * ValidationError on any rule violation (callers surface it to the user).
  *
  * First Four normalization runs BEFORE the uniqueness check on purpose: a
@@ -334,7 +358,7 @@ async function normalizeAndValidateEntryPicks(picksIds, year, groupName) {
  *
  * normalizeFirstFourPicks can persist a different sID than the one submitted
  * (stale form rendered before an FF game resolved, or a pick validated against
- * the 300s-cached team list). The confirmation page previously echoed the
+ * the cached team list). The confirmation page previously echoed the
  * submitted names verbatim, showing the user a pick that doesn't match what
  * was saved (#375). For every pick whose ID changed, re-derive the display
  * name from the group's canonical team list — same
@@ -427,6 +451,7 @@ async function createNewEntry(
     year,
     maxPoints,
   );
+  return newId;
 }
 
 function addPickCount(allTeams, groupData) {
@@ -436,7 +461,7 @@ function addPickCount(allTeams, groupData) {
       pickCounts.set(sID, (pickCounts.get(sID) ?? 0) + 1);
     }
   }
-  // `allTeams` comes from the 300s `tournamentDetails_` cache and is shared by
+  // `allTeams` comes from the `tournamentDetails_` cache and is shared by
   // reference across concurrent requests. `pickCount` is group-specific, so
   // return shallow copies rather than stamping the count onto the shared
   // objects — otherwise a later reader sees whichever group computed last.
@@ -583,7 +608,7 @@ function setRepositories(
 /**
  * Builds all the necessary data for the full grid view.
  *
- * Service-level cache (5-min TTL, mirroring buildGameViewData below): the
+ * Service-level cache (mirroring buildGameViewData below): the
  * O(entries × teams) grid computation is reachable from POST /getFullGrid,
  * GET /getFullGridCSV, and GET /playground, and rate limiting alone only
  * bounds request volume — each allowed request still paid the full recompute
@@ -599,16 +624,17 @@ async function buildFullGridData(
   const cacheKey = `fullGridData_${gameYear}_${groupName}`;
   const cached = cacheGet(cacheKey);
   if (cached) return cached;
+  const mark = cacheMark();
 
-  const [
-    { allGames: activeGamesForYear, teams: allTeamsRawFull },
-    groupTeamsRaw,
-  ] = await Promise.all([
-    prefetchedDetails
-      ? Promise.resolve(prefetchedDetails)
-      : gameRepository.getAllTournamentDetails(gameYear),
-    viewRepository.getGroupTeams(groupName, gameYear),
-  ]);
+  const [{ allGames: activeGamesForYear, teams }, groupTeamsRaw] =
+    await Promise.all([
+      prefetchedDetails
+        ? Promise.resolve(prefetchedDetails)
+        : gameRepository.getAllTournamentDetails(gameYear),
+      viewRepository.getGroupTeams(groupName, gameYear),
+    ]);
+
+  const allTeamsRawFull = teams.map(withSmallLogo);
 
   // Exclude FF losers and ff_ docs (duplicate entries for FF winners) from grid columns.
   // For unresolved FF games, build a combined "Team A / Team B" entry to use as the column.
@@ -631,7 +657,7 @@ async function buildFullGridData(
           combinedFFOptions.push({
             ...team1,
             nameNick: `${team1.nameNick} / ${team2.nameNick}`,
-            mascot: 'First Four',
+            mascot: openingRoundName(gameYear),
             isFirstFour: true,
             ffPartnerSID: team2.sID,
           });
@@ -701,15 +727,14 @@ async function buildFullGridData(
   });
 
   const result = { groupData, allTeamsWithPickCounts };
-  // Same TTL as buildGameViewData / tournamentDetails (the shortest-lived input).
-  cacheSet(cacheKey, result, 300);
+  cacheSet(cacheKey, result, LIVE_CACHE_SECONDS, mark);
   return result;
 }
 
 /**
  * Builds all the necessary data for the game view.
  *
- * Service-level cache (5-min TTL, matching tournamentDetails) skips all join
+ * Service-level cache (matching tournamentDetails) skips all join
  * work on warm hits. Invalidated by GameRepository.updateWinner/updateNextGameTeam
  * and EntryRepository.createEntry/deleteEntry.
  *
@@ -721,9 +746,10 @@ async function buildGameViewData(verifiedGroupName, requestedYear) {
   const cacheKey = `gameViewData_${requestedYear}_${verifiedGroupName}`;
   const cached = cacheGet(cacheKey);
   if (cached) return cached;
+  const mark = cacheMark();
 
   const [
-    { activeGames: activeGamesForYear, regions, teams: allTeamsRaw },
+    { activeGames: activeGamesForYear, regions, teams },
     groupTeamsRaw,
     allYears,
   ] = await Promise.all([
@@ -732,6 +758,7 @@ async function buildGameViewData(verifiedGroupName, requestedYear) {
     getAllYearsforGroup(verifiedGroupName),
   ]);
 
+  const allTeamsRaw = teams.map(withSmallLogo);
   const teamMapGame = new Map(allTeamsRaw.map((t) => [t.sID, t]));
   const allGroupDetails = (groupTeamsRaw || []).map((team) => ({
     ...team,
@@ -771,7 +798,6 @@ async function buildGameViewData(verifiedGroupName, requestedYear) {
     conferenceStats,
   };
 
-  // Cache for 5 min — same TTL as tournamentDetails (the shortest-lived input)
-  cacheSet(cacheKey, result, 300);
+  cacheSet(cacheKey, result, LIVE_CACHE_SECONDS, mark);
   return result;
 }

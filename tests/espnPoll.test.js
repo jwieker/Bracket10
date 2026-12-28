@@ -23,27 +23,16 @@ describe('espn-poll job main()', () => {
     vi.clearAllMocks();
   });
 
-  test('exits 1 and skips the poll when POLL_YEAR is missing', async () => {
-    const exit = vi.fn();
-    const runPoll = vi.fn();
+  test.each([
+    ['2027-03-18T16:00:00Z', 2027],
+    ['2027-10-31T23:00:00Z', 2027],
+    ['2027-11-01T04:00:00Z', 2028],
+  ])('at %s polls the %i season', async (at, year) => {
+    const runPoll = vi.fn().mockResolvedValue({});
 
-    await main({ env: {}, exit, runPoll });
+    await main({ now: new Date(at), exit: vi.fn(), runPoll });
 
-    expect(runPoll).not.toHaveBeenCalled();
-    expect(exit).toHaveBeenCalledWith(1);
-    expect(loggerErrorMock).toHaveBeenCalledWith(
-      'ESPN poll job: POLL_YEAR env var not set',
-    );
-  });
-
-  test('exits 1 when POLL_YEAR is not a valid number', async () => {
-    const exit = vi.fn();
-    const runPoll = vi.fn();
-
-    await main({ env: { POLL_YEAR: 'not-a-year' }, exit, runPoll });
-
-    expect(runPoll).not.toHaveBeenCalled();
-    expect(exit).toHaveBeenCalledWith(1);
+    expect(runPoll).toHaveBeenCalledWith(year);
   });
 
   test('runs the poll and exits 0 on success, logging the summary', async () => {
@@ -51,7 +40,11 @@ describe('espn-poll job main()', () => {
     const summary = { updated: 3, skipped: 0 };
     const runPoll = vi.fn().mockResolvedValue(summary);
 
-    const result = await main({ env: { POLL_YEAR: '2026' }, exit, runPoll });
+    const result = await main({
+      now: new Date('2026-03-19T16:00:00Z'),
+      exit,
+      runPoll,
+    });
 
     expect(runPoll).toHaveBeenCalledWith(2026);
     expect(loggerInfoMock).toHaveBeenCalledWith(
@@ -67,7 +60,7 @@ describe('espn-poll job main()', () => {
     const boom = new Error('ESPN unreachable');
     const runPoll = vi.fn().mockRejectedValue(boom);
 
-    await main({ env: { POLL_YEAR: '2026' }, exit, runPoll });
+    await main({ now: new Date('2026-03-19T16:00:00Z'), exit, runPoll });
 
     expect(runPoll).toHaveBeenCalledWith(2026);
     expect(loggerErrorMock).toHaveBeenCalledWith('ESPN poll job failed', boom);

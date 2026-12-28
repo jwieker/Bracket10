@@ -5,6 +5,8 @@ import {
   buildFullGridData,
   buildGameViewData,
 } from '../services/index.js';
+import { getGroupCode } from '../services/groupLinkService.js';
+import Logger from '../utils/logger.js';
 import { APP_CONFIG, thisYear } from '../config/app.js';
 import {
   controllerWrapper,
@@ -15,6 +17,8 @@ import {
 } from '../utils/controllerUtils.js';
 import { toCSVRow } from '../utils/csvUtils.js';
 import { ValidationError } from '../utils/errors.js';
+import { entriesHidden } from '../utils/entryVisibility.js';
+import { renderEntriesHidden } from './entriesHiddenPage.js';
 
 const calculateMaxPoints = controllerWrapper(async (req, res) => {
   validateRequest(req, ['teamSIDs']);
@@ -76,12 +80,17 @@ const getFullGrid = controllerWrapper(async (req, res) => {
     throw new ValidationError('Group not found', 'gameName');
   }
 
+  if (entriesHidden(gameYear)) {
+    return renderEntriesHidden(res, verifiedGroupName);
+  }
+
   const { groupData, allTeamsWithPickCounts } = await buildFullGridData(
     verifiedGroupName,
     gameYear,
   );
 
-  res.set('Cache-Control', 'private, max-age=300');
+  // Ask again every time, so a reload shows the newest scores.
+  res.set('Cache-Control', 'private, no-cache');
   res.render('fullGrid', {
     groupName: verifiedGroupName,
     groupData: groupData,
@@ -103,6 +112,10 @@ const getFullGridCSV = controllerWrapper(async (req, res) => {
   const verifiedGroupName = await verifyGroupExists(groupName);
   if (!verifiedGroupName) {
     throw new ValidationError('Group not found', 'gameName');
+  }
+
+  if (entriesHidden(gameYear)) {
+    return renderEntriesHidden(res, verifiedGroupName, { status: 403 });
   }
 
   const { groupData, allTeamsWithPickCounts } = await buildFullGridData(
@@ -184,14 +197,41 @@ const gameView = controllerWrapper(async (req, res) => {
     return res.redirect(homeErrorRedirect('error=true'));
   }
 
-  const {
-    groupData,
-    enrichedActiveGames,
-    allTeamsRaw,
-    allYears,
-    regionNames,
-    conferenceStats,
-  } = await buildGameViewData(verifiedGroupName, requestedYear);
+  if (entriesHidden(requestedYear)) {
+    return renderEntriesHidden(res, verifiedGroupName);
+  }
+
+  return renderStandings(req, res, verifiedGroupName, requestedYear);
+}, 'gameView');
+
+/** The standings page. Callers must have checked entriesHidden() first. */
+async function renderStandings(
+  req,
+  res,
+  verifiedGroupName,
+  requestedYear,
+  extras = {},
+) {
+  const [
+    {
+      groupData,
+      enrichedActiveGames,
+      allTeamsRaw,
+      allYears,
+      regionNames,
+      conferenceStats,
+    },
+    shareCode,
+  ] = await Promise.all([
+    buildGameViewData(verifiedGroupName, requestedYear),
+    // The share button is an extra: the standings render without it.
+    getGroupCode(verifiedGroupName).catch((error) => {
+      Logger.warn('Could not get the group link code', {
+        error: error.message,
+      });
+      return null;
+    }),
+  ]);
 
   // When someone is signed in, highlight their own entries on this public page.
   // Match the participant email (userEmail) or, if they're in the admin console
@@ -207,7 +247,8 @@ const gameView = controllerWrapper(async (req, res) => {
       )
     : [];
 
-  res.set('Cache-Control', 'private, max-age=300');
+  // Ask again every time, so a reload shows the newest scores.
+  res.set('Cache-Control', 'private, no-cache');
   res.render('results', {
     name: verifiedGroupName,
     groupData,
@@ -219,7 +260,15 @@ const gameView = controllerWrapper(async (req, res) => {
     requestedYear: requestedYear,
     conferenceStats: conferenceStats,
     myEntryIds,
+    shareCode,
+    ...extras,
   });
-}, 'gameView');
+}
 
-export { calculateMaxPoints, getFullGrid, getFullGridCSV, gameView };
+export {
+  calculateMaxPoints,
+  getFullGrid,
+  getFullGridCSV,
+  gameView,
+  renderStandings,
+};

@@ -9,6 +9,7 @@ import {
   createTournament,
   pollEspnScheduled,
   espnTournamentSetupPage,
+  linkEspnTeam,
   previewEspnTournamentPlan,
   createTournamentFromEspn,
 } from '../controllers/tourneyController.js';
@@ -63,6 +64,12 @@ router.get(
   '/admin/tournament/espn-setup',
   requireSiteAdmin,
   espnTournamentSetupPage,
+);
+router.post(
+  '/admin/tournament/espn-link',
+  requireSiteAdmin,
+  verifyCsrf,
+  linkEspnTeam,
 );
 router.post(
   '/admin/tournament/espn-plan',

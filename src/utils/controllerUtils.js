@@ -2,6 +2,7 @@ import Logger from './logger.js';
 import { ValidationError, ServiceError, debugErrorsEnabled } from './errors.js';
 
 import { requestLogContext, requestErrorDetails } from './requestLogUtils.js';
+import { thisYear } from '../config/app.js';
 
 // Standardized controller response wrapper.
 //
@@ -102,10 +103,11 @@ export const validateRequest = (req, requiredFields = []) => {
 // Year validation helper — throws ValidationError on invalid input
 export function parseYear(raw) {
   const n = Number(raw);
-  const currentYear = new Date().getFullYear();
-  if (!Number.isInteger(n) || n < 1980 || n > currentYear + 1) {
+  // Never below the site year, which tests run ahead of the calendar.
+  const maxYear = Math.max(new Date().getFullYear() + 1, thisYear);
+  if (!Number.isInteger(n) || n < 1980 || n > maxYear) {
     throw new ValidationError(
-      `Invalid year: ${raw}. Must be between 1980 and ${currentYear + 1}.`,
+      `Invalid year: ${raw}. Must be between 1980 and ${maxYear}.`,
       'year',
     );
   }

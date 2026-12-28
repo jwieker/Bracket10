@@ -7,6 +7,7 @@ import {
   normalizeAndValidateEntryPicks,
   resolveConfirmedPickNames,
 } from '../services/index.js';
+import { sendEntryConfirmation } from '../services/confirmationEmailService.js';
 import { APP_CONFIG, thisYear, isRegistrationOpen } from '../config/app.js';
 import { teamRepository, conferenceRepository } from '../repositories/index.js';
 import {
@@ -18,7 +19,9 @@ import {
   MAX_EMAIL_LEN,
 } from '../utils/controllerUtils.js';
 import { ValidationError } from '../utils/errors.js';
+import { normalizeIP, siteSignUpsExhausted } from '../middleware/rateLimit.js';
 import { extractPicks } from '../utils/entryPicksUtils.js';
+import Logger from '../utils/logger.js';
 
 async function fetchRegistrationPageData(groupName) {
   const verifiedGroupName = await verifyGroupExists(groupName);
@@ -90,7 +93,12 @@ const groupVerifyfornewEntry = controllerWrapper(async (req, res) => {
     return res.redirect(homeErrorRedirect('createError=true'));
   }
 
-  const data = await fetchRegistrationPageData(input);
+  return renderRegistration(req, res, input);
+}, 'groupVerifyfornewEntry');
+
+/** The sign-up form for a group. Callers check registration is open. */
+async function renderRegistration(req, res, groupName, extras = {}) {
+  const data = await fetchRegistrationPageData(groupName);
   if (!data) {
     return res.redirect(homeErrorRedirect('createError=true'));
   }
@@ -102,8 +110,11 @@ const groupVerifyfornewEntry = controllerWrapper(async (req, res) => {
     regions: data.registrationData.regions.map((r) => r.regionName),
     year: thisYear,
     conferenceStats: data.conferenceStats,
+    // Prefills the email field for a signed-in visitor; they can change it.
+    signedInEmail: req.session?.userEmail || '',
+    ...extras,
   });
-}, 'groupVerifyfornewEntry');
+}
 
 const entryVerify = controllerWrapper(async (req, res) => {
   // Same window guard as groupVerifyfornewEntry above — this is the actual
@@ -229,6 +240,13 @@ const entryVerify = controllerWrapper(async (req, res) => {
   // tournament-over check).
   const maxPoints = await calculateMaxPossiblePoints(normalizedPicksIds, year);
 
+  if (!req.session?.siteAdmin && (await siteSignUpsExhausted())) {
+    res.status(429);
+    return reRenderWithError(
+      'Sign-ups are paused for today. Please contact the pool organizer.',
+    );
+  }
+
   // C7: stage the confirmation token + save the session BEFORE the DB write.
   // Order matters: a session.save() failure after createNewEntry leaves the
   // entry persisted in Firestore but the user gets a 500 with no token, and
@@ -270,7 +288,7 @@ const entryVerify = controllerWrapper(async (req, res) => {
   // Persist the validated (trimmed) values rather than re-reading req.body, so
   // what's stored is what was checked — and so create and update agree on the
   // stored shape now that applyEntryUpdate writes trimmed values too.
-  await createNewEntry(
+  const entryId = await createNewEntry(
     validEmail,
     validTeam,
     validName,
@@ -279,6 +297,34 @@ const entryVerify = controllerWrapper(async (req, res) => {
     year,
     maxPoints,
   );
+
+  // Awaited, not fire-and-forget: Cloud Run may throttle the CPU once the
+  // response is sent. It never throws and is time-limited, so a mail failure
+  // can't fail a saved entry.
+  const emailSent = await sendEntryConfirmation({
+    entryId,
+    year,
+    email: validEmail,
+    teamName: validTeam,
+    person: validName,
+    groupName: verifiedGroupName,
+    picks: normalizedPicksIds,
+    ip: normalizeIP(req.ip),
+  });
+  // The page only promises an email Gmail accepted. Saved before the redirect:
+  // the browser can request /entryConfirm before the end-of-response save lands.
+  if (emailSent) {
+    req.session.pendingConfirmations[token].emailSent = true;
+    try {
+      await saveSession(req);
+    } catch (error) {
+      // The entry is stored; an error page would invite a duplicate sign-up.
+      Logger.warn('Confirmation page will not mention the email', {
+        entryId,
+        reason: error.message,
+      });
+    }
+  }
 
   res.redirect(`/entryConfirm?token=${token}`);
 }, 'entryVerify');
@@ -315,4 +361,9 @@ const entryConfirm = controllerWrapper(async (req, res) => {
   });
 }, 'entryConfirm');
 
-export { groupVerifyfornewEntry, entryVerify, entryConfirm };
+export {
+  groupVerifyfornewEntry,
+  entryVerify,
+  entryConfirm,
+  renderRegistration,
+};

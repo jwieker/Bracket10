@@ -34,7 +34,7 @@ SEED_PAIR_TABLE.forEach(([lowSeed, highSeed], pairIndex) => {
 });
 
 const MIN_PLAY_INS = 1;
-const MAX_PLAY_INS = 8;
+export const MAX_PLAY_INS = 16; // 12 in a 76-team field, with room to change
 
 function isResolvedTeam(team) {
   return team.matchMethod === 'espnId' || team.matchMethod === 'nameMap';
@@ -135,7 +135,7 @@ export function assembleBracketPlan({
         ['team1', event.team1],
         ['team2', event.team2],
       ]) {
-        if (team.matchMethod === 'placeholder') continue; // resolved via a First Four link below
+        if (team.matchMethod === 'placeholder') continue; // resolved via an Opening Round link below
         if (!isResolvedTeam(team)) {
           addDiagnostic(
             'unresolved-team',
@@ -199,7 +199,7 @@ export function assembleBracketPlan({
       if (regionID == null || !regionSeedTeams.has(regionID)) {
         addDiagnostic(
           'unknown-region',
-          `First Four event region "${event.regionName}" is not one of the 4 configured bracket regions`,
+          `Opening Round event region "${event.regionName}" is not one of the 4 configured bracket regions`,
           event.espnEventId,
         );
         continue;
@@ -214,7 +214,7 @@ export function assembleBracketPlan({
         if (!isResolvedTeam(team)) {
           addDiagnostic(
             'unresolved-team',
-            `First Four ${label} "${team.displayName}" is not matched to an existing school`,
+            `Opening Round ${label} "${team.displayName}" is not matched to an existing school`,
             event.espnEventId,
           );
           teamsResolved = false;
@@ -225,7 +225,7 @@ export function assembleBracketPlan({
       if (team1.seed == null || team1.seed !== team2.seed) {
         addDiagnostic(
           'seed-mismatch',
-          `First Four teams must share one seed (got ${team1.seed}, ${team2.seed})`,
+          `Opening Round teams must share one seed (got ${team1.seed}, ${team2.seed})`,
           event.espnEventId,
         );
         continue;
@@ -235,7 +235,7 @@ export function assembleBracketPlan({
       if (!seedInfo) {
         addDiagnostic(
           'invalid-seed',
-          `First Four game has an unrecognized seed (${seed})`,
+          `Opening Round game has an unrecognized seed (${seed})`,
           event.espnEventId,
         );
         continue;
@@ -245,7 +245,7 @@ export function assembleBracketPlan({
       if (claimedDestinations.has(destinationKey)) {
         addDiagnostic(
           'duplicate-destination',
-          `More than one First Four game targets region ${regionID} seed ${seed}`,
+          `More than one Opening Round game targets region ${regionID} seed ${seed}`,
           event.espnEventId,
         );
         continue;
@@ -259,7 +259,7 @@ export function assembleBracketPlan({
       ) {
         addDiagnostic(
           'destination-already-filled',
-          `First Four game targets region ${regionID} seed ${seed}, which already has a resolved 1st Round team`,
+          `Opening Round game targets region ${regionID} seed ${seed}, which already has a resolved 1st Round team`,
           event.espnEventId,
         );
         continue;
@@ -303,7 +303,7 @@ export function assembleBracketPlan({
           if (!hasTeam && !hasPlayIn) {
             addDiagnostic(
               'unfilled-slot',
-              `Region ${regionID} seed ${seed} has no resolved team and no First Four game`,
+              `Region ${regionID} seed ${seed} has no resolved team and no Opening Round game`,
             );
           }
         }
@@ -321,7 +321,7 @@ export function assembleBracketPlan({
   ) {
     addDiagnostic(
       'play-in-count-out-of-range',
-      `Expected 1-8 First Four games total, resolved ${playInCount}`,
+      `Expected 1-${MAX_PLAY_INS} Opening Round games total, resolved ${playInCount}`,
     );
   }
   if (
@@ -331,7 +331,7 @@ export function assembleBracketPlan({
   ) {
     addDiagnostic(
       'play-in-count-mismatch',
-      `Configured play-in count is ${expectedPlayInCount} but ${playInCount} were resolved from ESPN`,
+      `Configured Opening Round game count is ${expectedPlayInCount} but ${playInCount} were resolved from ESPN`,
     );
   }
 

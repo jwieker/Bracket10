@@ -1,6 +1,6 @@
 ---
 tags: [database, firestore, schema]
-updated: 2026-09-17
+updated: 2026-12-28
 ---
 
 # Database: Firestore Schema & Structure
@@ -75,8 +75,9 @@ Year-scoped data lives under `tournaments/{year}` subcollections:
     *   `tournaments/{year}/entries/{entryId}` — User entries (picks, groups, points)
     *   `tournaments/{year}/schoolRecords/{DocID}` — School records **fully denormalized** — see below for doc IDs
 *   `school/{sid}` — Static school reference data (name, mascot, nameNick, confID, espn nested map)
-*   `groups/{groupName}` — User-created groups (spans all years)
+*   `groups/{groupName}` — User-created groups (spans all years). An optional `code` field holds the group's share-link code (`/g/{code}`), written once, the first time the admin Group Links page, a welcome email or a standings page needs it
 *   `conferences/{conferenceId}` — Conference reference data (name, shortName, active, slug)
+*   `cacheVersions/current` — one counter per changed year (`year_{year}`), plus `all`; see [caching.md](./caching.md#across-instances)
 *   `express-sessions/{sid}` — Express-session documents containing serialized session data (`session` map with `userEmail`/`adminEmail`/etc., an `expires` millisecond timestamp, and an `expireAt` Firestore `Timestamp` for the TTL reap policy — see [deployment.md](./deployment.md#firestore-one-time-setup))
 
 Key benefits: no `where('year', '==', ...)` filters needed, `getTournamentTeams` is a single subcollection read (no 3-way join), and the game view render requires no joins at all.
@@ -124,6 +125,7 @@ in app code.
 | `ConferenceRepository` | `conferences` reference data |
 | `SessionRepository` | `express-sessions` documents — both the per-request store access and `clearAuthenticatedSessions` |
 | `RateLimitRepository` | `rateLimits` fixed-window counter documents |
+| `CacheVersionRepository` (`cacheVersionRepository.js`) | the `cacheVersions/current` change counters |
 
 **The one name that surprises people: `updateEntry` is a `GameRepository` method, not an
 `EntryRepository` one**, despite operating on entries — `adminEntryController` and
@@ -150,8 +152,7 @@ so a second independent writer of that collection could drift and silently break
 the adapter delegates rather than keeping its own collection handle.
 
 `scripts/` is out of scope for this rule entirely — `export-teams-conferences.js`,
-`enrichEspnData.js`, `buildEspnMap.js`, `buildFullD1Map.js` (via a dynamic `await import`) and
-`private/test-firestone.js` all import `db` directly, and others construct their own `Firestore`
+`enrichEspnData.js`, `buildEspnMap.js` and `buildFullD1Map.js` (via a dynamic `await import`) all import `db` directly, and others construct their own `Firestore`
 client. They are maintenance tooling run by hand, not part of the served app.
 
 ### Legacy flat layout (historical — not supported)

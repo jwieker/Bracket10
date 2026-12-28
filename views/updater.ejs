@@ -189,7 +189,7 @@
                                         <div class="d-grid">
                                             <input type="hidden" id="unpaidYear" value="<%= year %>">
                                             <button class="btn btn-outline-warning btn-lg" type="button" id="unpaidEntriesBtn">
-                                                Show Unpaid (Bob)
+                                                Show Unpaid
                                             </button>
                                         </div>
                                     </div>
@@ -488,7 +488,7 @@
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="unpaidEntriesModalLabel">Unpaid Entries — Bob</h5>
+                    <h5 class="modal-title" id="unpaidEntriesModalLabel">Unpaid Entries</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body" id="unpaidEntriesModalBody">
@@ -742,7 +742,7 @@
 
                         if (entries.length === 0) {
                             const p = document.createElement('p');
-                            p.textContent = 'Everyone in Bob has paid!';
+                            p.textContent = 'Everyone has paid!';
                             modalBody.replaceChildren(p);
                         } else {
                             entries.forEach(entry => {

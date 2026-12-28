@@ -1,20 +1,11 @@
 // tests/targeted-updates.live.test.js
 //
-// Before/after test suite for the Firestore read-reduction changes described in
-// plans/firestore-targeted-game-updates.md
-//
-//   Change 1: getActiveAndFutureGames filters winner==null
-//   Change 2: GameRepository.getEntriesContainingTeams (new method)
-//   Change 3: updatePointsForAffectedEntries (new pointsService export)
-//
-// Expected results:
-//   Before any changes:  Test 1 FAILS, Test 2 FAILS, Test 3 FAILS, Test 4 FAILS
-//   After Change 1 only: Test 1 PASSES
-//   After Changes 1+2:   Tests 1-2 PASS
-//   After all 3 changes: All 4 tests PASS
+// The targeted update path used while games are being recorded: only unplayed
+// games are read, and only entries holding an affected team are rescored.
 //
 // Run:
-//   LIVE_E2E=true node --experimental-vm-modules ./node_modules/jest/bin/jest.js tests/targeted-updates.live.test.js
+//   npm run test:e2e-targeted       (Firestore emulator)
+//   npm run test:targeted-updates   (live Firestore)
 
 import {
   EntryRepository,
@@ -29,8 +20,10 @@ import {
 } from '../src/services/gameService.js';
 import * as pointsServiceModule from '../src/services/pointsService.js';
 import { db } from '../src/config/firestore.js';
+import { seedEmulatorReferenceData } from './helpers/seedEmulator.js';
 
-const RUN_LIVE = process.env.LIVE_E2E === 'true';
+const RUN_E2E =
+  !!process.env.FIRESTORE_EMULATOR_HOST || process.env.LIVE_E2E === 'true';
 
 // Same 2022 bracket data used in e2e-v4 (seeded into reserved test year 9995 — see testing.md § Data safety)
 const GAMES_SPEC_2022 = [
@@ -102,9 +95,10 @@ const GAMES_SPEC_2022 = [
 
 const REGION_ARRAY = [1, 2, 3, 4];
 
-describe('LIVE — Firestore Targeted Updates (requires LIVE_E2E=true)', () => {
-  if (!RUN_LIVE) {
-    test('skipped (set LIVE_E2E=true to run)', () => expect(true).toBe(true));
+describe('LIVE — Firestore Targeted Updates', () => {
+  if (!RUN_E2E) {
+    test('skipped (set FIRESTORE_EMULATOR_HOST or LIVE_E2E=true to run)', () =>
+      expect(true).toBe(true));
     return;
   }
 
@@ -136,6 +130,7 @@ describe('LIVE — Firestore Targeted Updates (requires LIVE_E2E=true)', () => {
     teamRepo = new TeamRepository();
     tourneyRepo = new TourneyRepository();
     setGameServiceRepositories(teamRepo, gameRepo);
+    await seedEmulatorReferenceData();
 
     logStep('Pre-clean start', { year });
     await cleanTargetedYear(year, entryRepo, gameRepo, tourneyRepo);
@@ -302,10 +297,6 @@ describe('LIVE — Firestore Targeted Updates (requires LIVE_E2E=true)', () => {
   });
 
   // ── Change 3b ────────────────────────────────────────────────────────────────
-  // BEFORE fix: updatePointsForAffectedEntries does not exist → error thrown → FAILS.
-  // AFTER fix:  Entry B (no 67/307 in picks) was never fetched or written → totalPoints = 0.
-  //
-  // NOTE: This test relies on state from Change 3a (game 1 already played, targeted update run).
   test('Change 3b — updatePointsForAffectedEntries does not modify entries without the affected teams', async () => {
     const fn = pointsServiceModule.updatePointsForAffectedEntries;
     if (typeof fn !== 'function') {
@@ -314,25 +305,19 @@ describe('LIVE — Firestore Targeted Updates (requires LIVE_E2E=true)', () => {
       );
     }
 
-    // Game 1 was played in Change 3a test. We run the targeted update again to confirm
-    // Entry B was untouched in the previous run (and remains untouched in this one).
-    const entryB = await gameRepo.getEntryById(ENTRY_B_ID, year);
-    logStep('Entry B after targeted update from Change 3a test', {
-      totalPoints: entryB.totalPoints,
-      possPoints: entryB.possPoints,
-    });
-
-    // Entry B picks no winning teams (game 16: 116 wins — B doesn't pick 116;
-    // game 1: 67 wins — B doesn't pick 67). So totalPoints must still be 0.
-    expect(entryB.totalPoints).toBe(0);
-
-    // possPoints should be > 0 (B's picks are still alive) but unchanged from
-    // initial creation default (targetted update never touched it).
-    expect(entryB.possPoints).toBeGreaterThanOrEqual(0);
-
-    logStep(
-      'Change 3b verified — Entry B totalPoints remains 0 (unaffected by targeted update)',
+    // Plant scores that no rescore would produce, then run the targeted update
+    // for game 1's teams. Entry B holds neither, so they must survive.
+    await entryRepo.updateMultipleEntryPoints(
+      [{ entryID: ENTRY_B_ID, points: 999, possPoints: 1000 }],
+      year,
     );
+    await fn(year, [67, 307]);
+
+    const entryB = await gameRepo.getEntryById(ENTRY_B_ID, year);
+    expect(entryB.totalPoints).toBe(999);
+    expect(entryB.possPoints).toBe(1000);
+
+    logStep('Change 3b verified — Entry B was not rescored');
   });
 });
 

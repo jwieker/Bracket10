@@ -44,7 +44,6 @@ describe('Services Index', () => {
 
       // cloudService.js
       'getBudgetStatus',
-      'triggerProductionDeploy',
       'getCloudConsoleLinks',
 
       // viewService.js

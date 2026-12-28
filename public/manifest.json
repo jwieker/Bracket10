@@ -1,7 +1,7 @@
 {
   "name": "Bracket 10",
   "short_name": "Bracket10",
-  "description": "A new web application for playing a different kind of college basketball tournament game.",
+  "description": "Pick ten teams, one from each seed line. Score every time one of them wins.",
   "id": "/?source=pwa",
   "start_url": "/?source=pwa",
   "scope": "/",

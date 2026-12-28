@@ -472,7 +472,7 @@ describe('assembleBracketPlan — validation', () => {
     );
   });
 
-  test('rejects zero play-ins (below the 1-8 creation limit)', () => {
+  test('rejects zero play-ins (below the 1-16 creation limit)', () => {
     const events = buildMatchedEvents({}); // fully resolved bracket, no play-ins
 
     const result = assembleBracketPlan({
@@ -487,14 +487,17 @@ describe('assembleBracketPlan — validation', () => {
     expect(result.diagnostics).toEqual([
       {
         code: 'play-in-count-out-of-range',
-        message: 'Expected 1-8 First Four games total, resolved 0',
+        message: 'Expected 1-16 Opening Round games total, resolved 0',
       },
     ]);
   });
 
-  test('rejects more than 8 play-ins', () => {
+  test('rejects more than 16 play-ins', () => {
     const events = buildMatchedEvents({
-      skipsByRegion: { East: [16, 9, 12, 13, 11, 14, 10, 15, 1] }, // 9 play-ins in one region
+      skipsByRegion: {
+        East: [16, 9, 12, 13, 11, 14, 10, 15, 1],
+        West: [16, 9, 12, 13, 11, 14, 10, 15],
+      },
     });
 
     const result = assembleBracketPlan({
@@ -505,10 +508,31 @@ describe('assembleBracketPlan — validation', () => {
     });
 
     expect(result.ready).toBe(false);
-    expect(result.playInCount).toBe(9);
+    expect(result.playInCount).toBe(17);
     expect(
       result.diagnostics.some((d) => d.code === 'play-in-count-out-of-range'),
     ).toBe(true);
+  });
+
+  test('accepts the 12 play-ins of a 76-team field', () => {
+    const result = assembleBracketPlan({
+      year: 2027,
+      regionOrder: REGION_ORDER,
+      regionNameToId: REGION_NAME_TO_ID,
+      matchedEvents: buildMatchedEvents({
+        skipsByRegion: {
+          East: [16, 12, 11],
+          West: [16, 12, 15],
+          South: [16, 12, 11],
+          Midwest: [16, 12, 15],
+        },
+      }),
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.playInCount).toBe(12);
+    expect(result.firstFourData).toHaveLength(12);
+    expect(result.gamesData).toHaveLength(64);
   });
 
   test('flags a mismatch against the admin-configured play-in count instead of silently trusting ESPN', () => {
@@ -528,7 +552,8 @@ describe('assembleBracketPlan — validation', () => {
     expect(result.diagnostics).toEqual([
       {
         code: 'play-in-count-mismatch',
-        message: 'Configured play-in count is 5 but 4 were resolved from ESPN',
+        message:
+          'Configured Opening Round game count is 5 but 4 were resolved from ESPN',
       },
     ]);
   });

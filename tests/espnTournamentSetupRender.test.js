@@ -156,3 +156,39 @@ test('the rendered page submits selected regions and each date/count pair unchan
     JSON.parse(JSON.stringify(context.buildRequestBody())).playInCounts,
   ).toEqual([2, 2]);
 });
+
+test('2027 arrives with its dates and twelve play-ins filled in', () => {
+  const html = renderEspnTournamentSetup({
+    dates: {
+      playIns: [{ date: '2027-03-16', count: 6 }],
+      r1: ['2027-03-18', '2027-03-19'],
+    },
+  });
+  expect(html).toContain('"date":"2027-03-16","count":6');
+  expect(html).toContain('Dates are filled in');
+});
+
+test('an existing bracket disables the fetch', () => {
+  const html = renderEspnTournamentSetup({
+    bracketExists: true,
+    existing: { hasGames: true },
+  });
+  expect(html).toMatch(/id="previewBtn" disabled/);
+  expect(html).toContain('already exists');
+});
+
+test('the play-in total starts at 12 and can be changed', () => {
+  expect(renderEspnTournamentSetup()).toMatch(
+    /id="playInTotal" min="1" max="16" value="12"/,
+  );
+});
+
+test('leftover data without games is named, not offered as a bracket', () => {
+  const html = renderEspnTournamentSetup({
+    bracketExists: true,
+    existing: { hasGames: false, hasRegions: true, hasEntries: true },
+  });
+  expect(html).toContain('leftover data: regions, entries');
+  expect(html).toContain('id="clearLeftoversBtn"');
+  expect(html).not.toContain('Open it</a>');
+});

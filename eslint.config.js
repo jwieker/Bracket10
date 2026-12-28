@@ -127,6 +127,8 @@ export default [
         teamData: 'readonly',
         entryPicksFromServer: 'readonly',
         conferenceStatsData: 'readonly',
+        // Defined by public/js/pickBoard.js, loaded before the page scripts:
+        PickBoard: 'readonly',
       },
     },
     plugins: { 'no-unsanitized': nounsanitized },

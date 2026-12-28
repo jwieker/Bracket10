@@ -1,19 +1,16 @@
 /**
  * cloudService.js
- * Read-only access to GCP billing budgets and write access to trigger a
- * Cloud Build deploy, surfaced by the /admin/cloud dashboard.
+ * Read-only access to GCP billing budgets and spend,
+ * surfaced by the /admin/cloud dashboard.
  *
  * Auth: Application Default Credentials. On Cloud Run this is the service
  * account attached to the service. Locally, `gcloud auth application-default
  * login` works. The service account needs:
  *   - billing.budgets.list   (e.g. roles/billing.viewer on the billing account)
- *   - cloudbuild.builds.create (roles/cloudbuild.builds.editor on the project)
  *
  * Required env vars:
  *   - GCP_BILLING_ACCOUNT_ID   numeric/letters portion of billingAccounts/XXXX
- *   - GCP_CLOUD_BUILD_TRIGGER_ID  trigger UUID (see cloudbuild.yaml _TRIGGER_ID)
  * Optional:
- *   - GCP_DEPLOY_BRANCH        defaults to "main"
  *   - GOOGLE_CLOUD_PROJECT     optional in production (automatically resolved on Cloud Run via metadata server)
  */
 import { GoogleAuth } from 'google-auth-library';
@@ -374,60 +371,11 @@ export async function getBudgetStatus({ force = false } = {}) {
   }
 }
 
-/**
- * Triggers the existing Cloud Build trigger that builds and deploys the app
- * to Cloud Run. Returns { ok, buildId?, logUrl?, error? }.
- */
-export async function triggerProductionDeploy() {
-  const triggerId = process.env.GCP_CLOUD_BUILD_TRIGGER_ID;
-  if (!triggerId) {
-    return { ok: false, error: 'GCP_CLOUD_BUILD_TRIGGER_ID is not set' };
-  }
-  const branch = process.env.GCP_DEPLOY_BRANCH || 'main';
-  const projectId = await getProjectId();
-  if (!projectId) {
-    return {
-      ok: false,
-      error:
-        'GCP project ID could not be determined. Please configure GOOGLE_CLOUD_PROJECT or GCP_PROJECT_ID.',
-    };
-  }
-
-  try {
-    const url = `https://cloudbuild.googleapis.com/v1/projects/${encodeURIComponent(
-      projectId,
-    )}/triggers/${encodeURIComponent(triggerId)}:run`;
-    const data = await gcpRequest(url, {
-      method: 'POST',
-      data: { branchName: branch },
-    });
-    // The :run endpoint returns a long-running Operation. Its metadata
-    // is BuildOperationMetadata { build: Build }, but some response shapes
-    // surface the Build directly on metadata — fall back so the buildId
-    // and logUrl in the UI are populated either way.
-    const build = data?.metadata?.build || data?.metadata || {};
-    Logger.info('triggerProductionDeploy started', {
-      buildId: build.id,
-      branch,
-    });
-    return {
-      ok: true,
-      buildId: build.id,
-      logUrl: build.logUrl,
-      branch,
-    };
-  } catch (error) {
-    Logger.error('triggerProductionDeploy failed', error);
-    return { ok: false, error: error.message };
-  }
-}
-
 export async function getCloudConsoleLinks() {
   const projectId = await getProjectId();
   const enc = encodeURIComponent(projectId || '');
   return {
     projectId,
-    deployBranch: process.env.GCP_DEPLOY_BRANCH || 'main',
     firestore: projectId
       ? `https://console.cloud.google.com/firestore/databases/-default-/data?project=${enc}`
       : '#',

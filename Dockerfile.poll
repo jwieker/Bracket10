@@ -24,5 +24,7 @@ FROM gcr.io/distroless/nodejs24-debian12:latest AS production
 WORKDIR /usr/src/app
 
 COPY --from=builder /usr/src/app/dist/poll.mjs ./poll.mjs
+# Loaded at runtime, not bundled. The path is ../config relative to the bundle.
+COPY --from=builder /usr/src/app/src/config/espnTeamMap.json /usr/src/config/espnTeamMap.json
 
 CMD ["poll.mjs"]

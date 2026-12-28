@@ -11,7 +11,14 @@ import {
   fetchScheduledTournamentGames,
   loadTeamMap,
 } from '../services/espnService.js';
-import { gameRepository, tourneyRepository } from '../repositories/index.js';
+import { MAX_PLAY_INS } from '../services/bracketPlanService.js';
+import {
+  gameRepository,
+  teamRepository,
+  tourneyRepository,
+} from '../repositories/index.js';
+import { thisYear } from '../config/app.js';
+import { seasonCalendar } from '../config/season.js';
 import {
   controllerWrapper,
   parseYear,
@@ -197,7 +204,7 @@ const createTournament = controllerWrapper(async (req, res) => {
     const ffCount = parsePositiveInt(
       req.body.firstFourCount,
       'firstFourCount',
-      { defaultValue: 4, max: 8 },
+      { defaultValue: 4, max: MAX_PLAY_INS },
     );
     firstFourData = [];
     // Validate every per-game field rather than coercing with bare Number().
@@ -311,12 +318,12 @@ function readEspnPlanRequest(req) {
     !Array.isArray(playInCounts) ||
     playInCounts.length !== playInDates.length ||
     playInCounts.some(
-      (count) => !Number.isInteger(count) || count < 1 || count > 8,
+      (count) => !Number.isInteger(count) || count < 1 || count > MAX_PLAY_INS,
     ) ||
     new Set(playInDates).size !== playInDates.length
   ) {
     throw new ValidationError(
-      'Provide one whole-number play-in count (1–8) for each distinct date',
+      `Provide one whole-number Opening Round game count (1–${MAX_PLAY_INS}) for each distinct date`,
       'playInCounts',
     );
   }
@@ -324,9 +331,9 @@ function readEspnPlanRequest(req) {
     (sum, count) => sum + count,
     0,
   );
-  if (expectedPlayInCount > 8) {
+  if (expectedPlayInCount > MAX_PLAY_INS) {
     throw new ValidationError(
-      'No more than 8 play-in games are supported',
+      `No more than ${MAX_PLAY_INS} Opening Round games are supported`,
       'playInCounts',
     );
   }
@@ -342,14 +349,65 @@ function readEspnPlanRequest(req) {
   };
 }
 
+// Fills in the setup page's date fields. The 76-team field (2027 on) has six
+// play-ins on each of two days; earlier years start with empty fields.
+function tournamentDates(year) {
+  if (year < 2027) return null;
+  const { playInDates, r1Dates } = seasonCalendar(year);
+  return {
+    playIns: playInDates.map((date) => ({ date, count: 6 })),
+    r1: r1Dates,
+  };
+}
+
 const espnTournamentSetupPage = controllerWrapper(async (req, res) => {
-  const year = parseYearOrDefault(req.query.year, new Date().getFullYear());
-  const allRegionTypes = await tourneyRepository.getAllRegionTypes();
+  const year = parseYearOrDefault(req.query.year, thisYear);
+  const [allRegionTypes, allSchools, occupancy] = await Promise.all([
+    tourneyRepository.getAllRegionTypes(),
+    teamRepository.getAllSchools(),
+    tourneyRepository.getYearOccupancy(year),
+  ]);
   const bracketRegions = DEFAULT_REGION_ORDER.map((id) =>
     allRegionTypes.find((r) => Number(r.regionID) === id),
   ).filter(Boolean);
-  res.render('espnTournamentSetup', { year, bracketRegions });
+  res.render('espnTournamentSetup', {
+    year,
+    bracketRegions,
+    schools: allSchools.map(({ sid, name, mascot, nameNick }) => ({
+      sid,
+      name,
+      mascot,
+      nameNick,
+    })),
+    dates: tournamentDates(year),
+    bracketExists: occupancy.occupied,
+    existing: occupancy,
+    siteYear: thisYear,
+  });
 }, 'espnTournamentSetupPage');
+
+// Saves the ESPN team id on a school so later previews match it.
+const linkEspnTeam = controllerWrapper(async (req, res) => {
+  const sid = parsePositiveInt(req.body.sid, 'sid');
+  const espnID = parsePositiveInt(req.body.espnId, 'espnId');
+  const schools = await teamRepository.getAllSchools();
+  const school = schools.find((s) => Number(s.sid) === sid);
+  if (!school) {
+    throw new ValidationError('No school has that id', 'sid');
+  }
+  const holder = schools.find(
+    (s) => Number(s.sid) !== sid && Number(s.espn?.espnID) === espnID,
+  );
+  if (holder) {
+    throw new ValidationError(
+      `That ESPN team is already linked to ${holder.name}`,
+      'espnId',
+    );
+  }
+  // updateSchoolEspn replaces the whole map, so keep the logo and colors.
+  await teamRepository.updateSchoolEspn(sid, { ...school.espn, espnID });
+  res.json({ sid, espnID });
+}, 'linkEspnTeam');
 
 const previewEspnTournamentPlan = controllerWrapper(async (req, res) => {
   const input = readEspnPlanRequest(req);
@@ -361,6 +419,8 @@ const previewEspnTournamentPlan = controllerWrapper(async (req, res) => {
     ready: plan.ready,
     year: plan.year,
     playInCount: plan.playInCount,
+    teamCount: plan.teamCount,
+    unmatchedTeams: plan.unmatchedTeams,
     preview: plan.preview,
     diagnostics: plan.diagnostics,
     infoDiagnostics: plan.infoDiagnostics,
@@ -403,6 +463,7 @@ export {
   tournamentUpdate,
   deleteTournamentHandler,
   espnTournamentSetupPage,
+  linkEspnTeam,
   previewEspnTournamentPlan,
   createTournamentFromEspn,
   setupNewTourney,

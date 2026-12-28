@@ -1,30 +1,27 @@
 import { runEspnPoll } from '../src/services/pollService.js';
 import Logger from '../src/utils/logger.js';
+import { seasonYear } from '../src/config/season.js';
 
 /**
  * ESPN poll job entry point.
  *
- * Dependencies (env / exit / runPoll) are injected so the job is testable
+ * Polls the same season the site shows, so there is no year to configure.
+ *
+ * Dependencies (now / exit / runPoll) are injected so the job is testable
  * without touching the real process or network. The module-load CLI guard at
  * the bottom preserves the original `node jobs/espn-poll.js` behavior.
  *
  * @param {object} [deps]
- * @param {NodeJS.ProcessEnv} [deps.env]
+ * @param {Date} [deps.now]
  * @param {(code?: number) => void} [deps.exit]
  * @param {(year: number) => Promise<object>} [deps.runPoll]
  */
 export async function main({
-  env = process.env,
+  now = new Date(),
   exit = process.exit,
   runPoll = runEspnPoll,
 } = {}) {
-  const year = parseInt(env.POLL_YEAR, 10);
-  if (!year) {
-    Logger.error('ESPN poll job: POLL_YEAR env var not set');
-    exit(1);
-    return;
-  }
-
+  const year = seasonYear(now);
   Logger.info('ESPN poll job starting', { year });
   try {
     const summary = await runPoll(year);

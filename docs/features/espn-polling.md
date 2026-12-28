@@ -1,6 +1,6 @@
 ---
 tags: [features, espn, polling, cloud-scheduler]
-updated: 2026-07-12
+updated: 2026-12-28
 ---
 
 # ESPN Game Score Auto-Polling
@@ -10,7 +10,7 @@ Game results are updated automatically via ESPN's unofficial scoreboard API (fre
 ## Architecture
 
 ```
-Cloud Scheduler (every 15 min, tournament windows)
+Cloud Scheduler (every 5 min, tournament windows)
   → Cloud Run Jobs API (OAuth, no shared secret)
     → Cloud Run Job: espn-poll  [jobs/espn-poll.js]
       → pollService.runEspnPoll(year)
@@ -35,7 +35,7 @@ An admin **undo** clears the game's `winner` AND sets `manualHold: true` in the
 same document update (`clearWinnerWithHold`). The poll skips held games — this
 matters because ESPN's today+yesterday feed still lists the game as completed
 for ~48h, and without the hold the poll would re-resolve an undone game within
-one 15-minute cycle. The hold is released two ways:
+one 5-minute cycle. The hold is released two ways:
 
 - recording any result for the game (`updateWinner` writes `manualHold: false`), or
 - the **Release Hold** button on `/admin/tournament` (`POST /releaseGameHold`),
@@ -54,8 +54,8 @@ pick swap/repick — see `gameService.js` round-0 paths.
 |------|---------|
 | `src/services/espnService.js` | Fetches ESPN scoreboard for today's date. Returns completed games with winner/loser `displayName`. Also exposes the shared `loadTeamMap()` helper (loads `espnTeamMap.json` via `createRequire`). |
 | `src/services/pollService.js` | `runEspnPoll(year, { dryRun })` — matches ESPN results to DB, writes if `dryRun: false` (default). |
-| `src/config/espnTeamMap.json` | Static JSON mapping ESPN `displayName` → internal `sID`. Must be populated before tournament. |
-| `jobs/espn-poll.js` | Cloud Run Job entrypoint. Reads `POLL_YEAR` env var, calls `runEspnPoll`, exits 0/1. |
+| `src/config/espnTeamMap.json` | Static JSON mapping ESPN `displayName` → internal `sID`. A team it lacks is matched by `school.espn.espnID`. |
+| `jobs/espn-poll.js` | Cloud Run Job entrypoint. Calls `runEspnPoll` for the current season (`src/config/season.js`), exits 0/1. |
 | `jobs/package.json` | Minimal package manifest for the job: runtime dependency is `@google-cloud/firestore`; `esbuild` is build-only. |
 | `Dockerfile.poll` | Multi-stage build: esbuild bundles everything into `dist/poll.mjs`; final image has no `node_modules`. |
 | `cloudbuild.poll.yaml` | Cloud Build config — builds `Dockerfile.poll`, pushes to Artifact Registry, updates the Cloud Run Job. |
@@ -92,7 +92,8 @@ cd jobs && npm install @google-cloud/firestore@latest
 
 **If the bundle needs to be rebuilt** (e.g. after changing `pollService.js` or `espnTeamMap.json`):
 ```bash
-gcloud builds submit --config cloudbuild.poll.yaml --project=$GCP_PROJECT_ID .
+gcloud builds submit --config cloudbuild.poll.yaml --project=$GCP_PROJECT_ID \
+  --substitutions=COMMIT_SHA=$(git rev-parse HEAD) .
 ```
 
 ## Team Name Mapping
@@ -101,9 +102,9 @@ ESPN uses `displayName` = `nameNick + " " + mascot` (e.g. `"Duke Blue Devils"`).
 
 ## Cloud Scheduler Setup
 
-One job per game day (afternoon/evening window) plus one overnight job (midnight–2AM next day). Each job targets a specific date using the `day-of-month` and `month` cron fields. All times ET.
+Two jobs, one for March and one for April, fire from noon to 2AM ET on game days and the day after, using the `day-of-month` and `month` cron fields. Two keeps them within Cloud Scheduler's three free jobs.
 
-For the full list of jobs and gcloud commands to create them, see `docs/tournament/espn-setup.md`.
+For the gcloud commands to create them, see `docs/tournament/espn-setup.md`.
 
 ## `dryRun` Option
 

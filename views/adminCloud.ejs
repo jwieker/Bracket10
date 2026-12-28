@@ -185,20 +185,13 @@
                 </div>
             </div>
 
-            <!-- Launch to Prod -->
+            <!-- Deploy -->
             <div class="col-12">
-                <div class="card border-danger">
-                    <div class="card-header fw-semibold text-danger">Launch to Production</div>
+                <div class="card">
+                    <div class="card-header fw-semibold">Deploy</div>
                     <div class="card-body">
-                        <p class="small text-muted mb-3">
-                            Runs the existing <code>cloudbuild.yaml</code> trigger against
-                            <code id="deployBranch"><%= links.deployBranch %></code>. Cloud Build will rebuild the image
-                            and roll out a new Cloud Run revision.
-                        </p>
-                        <button id="deployBtn" type="button" class="btn btn-danger">
-                            Deploy to Production
-                        </button>
-                        <div id="deployResult" class="mt-3 small"></div>
+                        <p class="small text-muted mb-3">Deploys are started in Google Cloud Build.</p>
+                        <a class="btn btn-primary" target="_blank" rel="noopener" href="<%= links.cloudBuildTriggers %>">Open Cloud Build triggers</a>
                     </div>
                 </div>
             </div>
@@ -215,8 +208,6 @@
         document.addEventListener('DOMContentLoaded', () => {
             const refreshBtn = document.getElementById('refreshBudgetBtn');
             const budgetContent = document.getElementById('budgetContent');
-            const deployBtn = document.getElementById('deployBtn');
-            const deployResult = document.getElementById('deployResult');
 
             function fmt(amount, currency) {
                 return `${currency} ${Number(amount).toFixed(2)}`;
@@ -472,44 +463,6 @@
                     } finally {
                         refreshBtn.disabled = false;
                         refreshBtn.textContent = 'Refresh';
-                    }
-                });
-            }
-
-            if (deployBtn) {
-                deployBtn.addEventListener('click', async () => {
-                    if (!confirm('Trigger a production deploy now?')) return;
-                    deployBtn.disabled = true;
-                    deployBtn.textContent = 'Triggering…';
-                    deployResult.textContent = '';
-                    try {
-                        const res = await fetch('/admin/cloud/deploy', {
-                            method: 'POST',
-                            headers: { 'x-csrf-token': '<%= csrfToken %>', 'Content-Type': 'application/json', Accept: 'application/json' },
-                        });
-                        const data = await res.json();
-                        if (!res.ok || !data.ok) {
-                            deployResult.className = 'mt-3 small text-danger';
-                            deployResult.textContent = `Deploy failed: ${data.error || res.statusText}`;
-                        } else {
-                            deployResult.className = 'mt-3 small text-success';
-                            const buildId = data.buildId ? ` (build ${data.buildId})` : '';
-                            deployResult.textContent = `Deploy triggered on branch ${data.branch}${buildId}.`;
-                            if (data.logUrl) {
-                                const a = document.createElement('a');
-                                a.href = data.logUrl;
-                                a.target = '_blank';
-                                a.rel = 'noopener';
-                                a.textContent = ' View build logs →';
-                                deployResult.appendChild(a);
-                            }
-                        }
-                    } catch (err) {
-                        deployResult.className = 'mt-3 small text-danger';
-                        deployResult.textContent = `Deploy failed: ${err.message}`;
-                    } finally {
-                        deployBtn.disabled = false;
-                        deployBtn.textContent = 'Deploy to Production';
                     }
                 });
             }

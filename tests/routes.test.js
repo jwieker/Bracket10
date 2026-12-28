@@ -142,16 +142,9 @@ describe('Route registration', () => {
       });
     });
 
-    test('admin cloud deploy is POST and admin-guarded', () => {
-      expectRoute(r, 'POST /admin/cloud/deploy', {
-        handlerCount: 3,
-        protectedByAdmin: true,
-      });
-    });
-
     test('every registered admin route is admin-guarded; writes carry verifyCsrf after it', () => {
       expectEveryRouteAdminGuarded(r, {
-        floor: 9,
+        floor: 8,
         exempt: ['POST /admin/logout'],
       });
     });
@@ -220,6 +213,14 @@ describe('Route registration', () => {
 
     test('home page is public GET', () => {
       expectRoute(r, 'GET /', { handlerCount: 1, protectedByAdmin: false });
+    });
+
+    test.each([
+      'GET /printable-bracket',
+      'GET /.well-known/security.txt',
+      'GET /SECURITY.md',
+    ])('%s is public', (route) => {
+      expectRoute(r, route, { handlerCount: 1, protectedByAdmin: false });
     });
   });
 
@@ -371,6 +372,13 @@ describe('Route registration', () => {
       });
     });
 
+    test('the group links page is admin-guarded', () => {
+      expectRoute(r, 'GET /admin/group-links', {
+        handlerCount: 2,
+        protectedByAdmin: true,
+      });
+    });
+
     test('public read routes are not admin-guarded', () => {
       expectRoute(r, 'GET /playground', {
         handlerCount: 2,
@@ -393,7 +401,7 @@ describe('Route registration', () => {
         protectedByAdmin: false,
       });
       expectRoute(r, 'POST /entryVerify', {
-        handlerCount: 3,
+        handlerCount: 5,
         protectedByAdmin: false,
       });
       expectRoute(r, 'POST /calculateMaxPoints', {
@@ -415,7 +423,7 @@ describe('Route registration', () => {
         protectedByAdmin: false,
       });
       expectRoute(r, 'POST /entryVerify', {
-        handlerCount: 3,
+        handlerCount: 5,
         protectedByAdmin: false,
       });
       expect(r['POST /newEntry'].handlers).toContain(createEntryLimiter);

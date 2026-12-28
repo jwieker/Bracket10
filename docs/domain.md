@@ -1,6 +1,6 @@
 ---
 tags: [domain, terminology]
-updated: 2026-06-19
+updated: 2026-12-25
 ---
 
 # Domain Terminology
@@ -13,7 +13,7 @@ Core concepts and vocabulary for the bracket application. Use these definitions 
 * **Game**: Matchup between two Teams in a Tournament. One winner advances; one loser is eliminated. Stored at `tournaments/{year}/games/{gameID}`.
 * **Team (School)**: Represented statically in `school` collection and dynamically in `tournaments/{year}/schoolRecords/{DocID}`. Doc IDs are canonical (`{regionID}_{seed}`) or First Four (`ff_{gameID}_{slot}`).
 * **Entry**: Exactly **10 Teams** picked by a user. Stored at `tournaments/{year}/entries/{entryId}`.
-* **Group**: Collection of Entries competing together. Stored in `groups` collection. Example: **"Bob"**.
+* **Group**: Collection of Entries competing together. Stored in `groups` collection. Example: **"House"**.
 * **Conference**: College athletic conference (e.g. SEC, ACC). Stored in `conferences` collection.
 
 ## Points System
@@ -22,7 +22,7 @@ Points are cumulative and awarded for **winning** a game (advancing to the next 
 
 | Round | Teams Remaining | Points | round (int) |
 |-------|----------------|--------|-------------|
-| First Four | 68 → 64 | 0 | 0 |
+| Opening Round (First Four through 2026) | 76 → 64 from 2027 | 0 | 0 |
 | Round of 64 | 64 → 32 | 2 | 1 |
 | Round of 32 | 32 → 16 | 3 | 2 |
 | Sweet 16 | 16 → 8 | 5 | 3 |

@@ -1,6 +1,6 @@
 ---
 tags: [features, routes, api]
-updated: 2026-09-23
+updated: 2026-12-28
 ---
 
 # API Routes Overview
@@ -15,6 +15,9 @@ updated: 2026-09-23
 ## Index Routes (`/src/routes/indexRoutes.js`)
 
 *   `GET /`: Renders the home page.
+*   `GET /printable-bracket`: Redirects to NCAA's printable page for the newest announced bracket.
+*   `GET /.well-known/security.txt`: Served with `Expires` 180 days out.
+*   `GET /SECURITY.md`: Redirects to the public repo's security policy (the `Policy:` link in `security.txt`).
 
 ### Entry Page Architecture
 
@@ -22,20 +25,18 @@ The home page (`views/index.ejs`) is a single template with server-side conditio
 
 | `state` value | When set | What renders |
 |---|---|---|
-| `'comingsoon'` | Before bracket launch date | "Coming soon" message + view-previous-brackets form |
-| `'registration'` | Bracket live, tournament not started | "Create your bracket" form (POST `/newEntry`) |
-| `'tournament'` | Tournament underway | "View your bracket" form (POST `/gameView`) |
+| `'comingsoon'` | Before bracket launch date | "Look up an old pool" form (past years) and when picks open |
+| `'registration'` | Bracket live, tournament not started | "Enter your picks" form (POST `/newEntry`) |
+| `'tournament'` | Tournament underway | "See your group's standings" form (POST `/gameView`) |
 | `'test'` | `NODE_ENV` is `test` or `development` | Reads top to bottom and picks one layout via `?preview=` (defaults to `registration`); a dev banner renders. Production never reaches this branch. |
 
-`buildHomeViewModel()` turns `state` into the full view model: `layout` (always one of `comingsoon` / `registration` / `tournament`), the `error`/`createError` query flags, `archiveYears` (a fixed 5-year window — the page reads no Firestore), and `ladder` — the per-round scoring table derived from `TOURNAMENT_ROUNDS`, so the numbers on the page can't drift from what the points engine awards. `buildCompareModel()` derives the "one deep run beats N early ones" headline from that same ladder (by round number, not array position) rather than hardcoding the figures into copy.
+`buildHomeViewModel()` turns `state` into the full view model: `layout` (always one of `comingsoon` / `registration` / `tournament`), the `error`/`createError` query flags, `archiveYears` (`FIRST_ARCHIVE_YEAR` in `src/config/season.js` through `thisYear`, five at most — the page reads no Firestore), and `ladder` — the per-round scoring table derived from `TOURNAMENT_ROUNDS`, so the numbers on the page can't drift from what the points engine awards. `buildCompareModel()` derives the "one deep run vs. N early wins" sentence from that same ladder (by round number, not array position) rather than hardcoding the figures into copy.
 
-**Updating tournament dates:** `bracketLaunchDate` and `tourneyStartDate` are defined once in `src/config/app.js`. Do not hardcode these dates in controllers. Also exported: `isRegistrationOpen()` — returns `true` during the registration window (or always in `development`/`test`).
+**Tournament dates:** `thisYear`, `bracketLaunchDate` and `tourneyStartDate` are exported by `src/config/app.js`, computed by `src/config/season.js` and refreshed on each request. Do not hardcode years or dates, or copy these into a module-level constant. Also exported: `isRegistrationOpen()` — returns `true` during the registration window (or always in `development`/`test`).
 
-**Participant sign-in entry point:** the hero's action panel renders a "Sign in with Google" link (→ `GET /auth/google/user/start`) — or a "My Brackets" link when `req.session.userEmail` is set (passed through by `indexController`). See § "My Brackets — Participant Sign-In" under View Routes.
+**Participant sign-in entry point:** the top box renders a "Sign in with Google" link (→ `GET /auth/google/user/start`) — or a "My Brackets" link when `req.session.userEmail` is set (passed through by `indexController`). See § "My Brackets — Participant Sign-In" under View Routes.
 
-**Styling.** Scoped `b2-` classes in a `<style>` block in the view (the same pattern as `views/scoring.ejs`), built from `tokens.css` variables only. Nothing in `public/*.css` changes, so `CACHE_NAME` in `public/service-worker.js` does not need a bump.
-
-This design ("optionB-2" in design review) won an evaluation against several alternate layouts; the losing variants (and their dedicated routes, view files, and images) have been removed rather than kept alongside `/`.
+**Styling.** Scoped `b2-` classes in a `<style>` block in the view (the same pattern as `views/scoring.ejs`), built from `tokens.css` variables only. The page is a set of single-level boxes (form and top bracket, "How it works" and scoring, footer) that stack on phones. Nothing in `public/*.css` changes, so `CACHE_NAME` in `public/service-worker.js` does not need a bump.
 
 ## Results Page Architecture & Mobile Layout
 
@@ -61,13 +62,12 @@ The results page (`views/results.ejs`) handles both a traditional desktop table 
 *   `GET /admin/entries`: Entry management (find, view, unpaid, bracket emails, new group).
 *   `GET /admin/teams`: Team management plus link to Conferences.
 *   `GET /admin/system`: System tools (recalculate points, clear cache, change year).
-*   `GET /admin/cloud`: Cloud/ops dashboard — GCP budget summary, deep links to the GCP console (Firestore, Cloud Run, Cloud Build, logs, Secret Manager, IAM, etc.), and a "Deploy to Production" button.
+*   `GET /admin/cloud`: Cloud/ops dashboard — GCP budget summary, deep links to the GCP console (Firestore, Cloud Run, Cloud Build, logs, Secret Manager, IAM, etc.), and a link to the Cloud Build triggers page, where deploys are started.
 *   `GET /admin/cloud/budget`: JSON endpoint that force-refreshes the in-process budget cache. Used by the dashboard's "Refresh" button.
-*   `POST /admin/cloud/deploy`: Triggers the existing Cloud Build trigger to rebuild the image and roll out a new Cloud Run revision. Returns `{ ok, buildId, branch, logUrl }`.
 
-All admin GET routes protected by `requireSiteAdmin`. `POST /admin/cloud/deploy` is also `requireSiteAdmin`. `POST /admin/logout` destroys session and redirects to `/updates`.
+All admin GET routes protected by `requireSiteAdmin`. `POST /admin/logout` destroys session and redirects to `/updates`.
 
-**Cloud dashboard implementation:** view `views/adminCloud.ejs`, controller actions `adminCloudPage` / `adminCloudBudgetRefresh` / `adminCloudDeploy` in `src/controllers/adminController.js`, GCP integration in `src/services/cloudService.js`. See `docs/architecture/deployment.md` § "Admin Cloud Dashboard" for the production setup runbook (env vars, IAM grants, optional BigQuery billing export for live spend).
+**Cloud dashboard implementation:** view `views/adminCloud.ejs`, controller actions `adminCloudPage` / `adminCloudBudgetRefresh` in `src/controllers/adminController.js`, GCP integration in `src/services/cloudService.js`. See `docs/architecture/deployment.md` § "Admin Cloud Dashboard" for the production setup runbook (env vars, IAM grants, optional BigQuery billing export for live spend).
 
 **Controllers:** `src/controllers/adminController.js` handles all `GET /admin/*` routes. `POST /changeYear` uses `changeYear` from `adminController.js`.
 
@@ -94,6 +94,8 @@ All admin GET routes protected by `requireSiteAdmin`. `POST /admin/cloud/deploy`
 *   `POST /my-entry/verify` — ownership verification step. Checks submitted `email` case-insensitively against the entry's stored email; calls `req.session.regenerate()` then sets `req.session.verifiedEntries["${year}:${entryId}"] = true` and `req.session.save()` before redirecting to `/my-entry/edit`. Redirects back with `?error=invalid` on failure (same message whether entryId is unknown or email is wrong, to avoid enumeration). Rate-limited by `publicLimiter`.
 *   `GET /my-entry/edit` — renders `myEditEntry.ejs`. Requires `req.session.verifiedEntries["${year}:${entryId}"]`; redirects to `/my-entry` if absent.
 *   `POST /my-entry/update` — updates the entry. Requires exact `year:entryId` session verification and `isRegistrationOpen()`; redirects to `/my-entry` if either fails. Re-reads the stored entry before writing and preserves server-owned fields (`email`, `groups`, payment metadata, email-sent metadata) instead of trusting hidden form fields.
+*   **Hidden until the first round:** for the current year, `POST /gameView`, `POST /getFullGrid`, `GET /getFullGridCSV` and `GET /playground` show a notice instead of entrants and picks until the first round starts (`src/utils/entryVisibility.js`). Past years, development and test environments are unaffected.
+*   **Group links:** `GET /g/:code/join` opens the group's sign-up form while registration is open, else redirects to `GET /g/:code`, which shows the standings for the newest announced tournament (or the hidden notice with a join button). The 8-character code is stored on the group doc and created when the admin page `GET /admin/group-links`, a welcome email or a standings page first needs it. The standings page has a share button for the view link, and both links send Open Graph tags so a texted link previews with the group name. It keeps the name out of the URL; it is not access control, since typing the name still works.
 *   `GET /playground`: Ephemeral "what-if" simulation. Accepts `?group=<name>&year=<year>`. No DB writes — all simulation runs client-side.
 
 ### My Brackets — Participant Sign-In (`requireUser`)
@@ -115,7 +117,8 @@ All routes guarded by `requireSiteAdmin`.
 *   `POST /tournamentGames` / `POST /editTournament`: Both render the edit-tournament page (`editTourneyGames.ejs`) via the same `viewTournament` controller — one is a legacy alias.
 *   `POST /tournamentGamesUpdate`: Applies bracket edits; school changes are propagated into entry picks via `updateEntrywithNewSchools`.
 *   `POST /deleteTournament`: Deletes a tournament year.
-*   `GET /admin/tournament/espn-setup`: Renders the ESPN-driven creation page (`espnTournamentSetup.ejs`), linked from the "Create from ESPN" button on `/admin/tournament`. Accepts `?year=`.
+*   `GET /admin/tournament/espn-setup`: Renders the ESPN-driven creation page (`espnTournamentSetup.ejs`), linked from the "Create from ESPN" button on `/admin/tournament`. Accepts `?year=`. Four steps on one page: get the bracket, link unmatched ESPN teams, check the bracket and Final Four pairings, go-live checklist. The play-in total is editable, 12 by default and up to 16.
+*   `POST /admin/tournament/espn-link`: Saves an ESPN team id (`espnId`) on a school (`sid`), keeping its other ESPN fields. Refuses an id another school holds. `verifyCsrf`, no ESPN limiter.
 *   `POST /admin/tournament/espn-plan`: Fetches ESPN's play-in and first-round games for the given dates and returns a JSON preview plus diagnostics. Never returns `gamesData`/`firstFourData`.
 *   `POST /createTournamentFromEspn`: Creates the bracket in one atomic batch. Requires `confirmPairings: true` and a `ready` plan. Re-fetches and re-assembles the plan server-side from the same inputs — a client-held copy of the previewed plan is never trusted.
 

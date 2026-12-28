@@ -1,15 +1,30 @@
 ---
 tags: [tournament, espn, setup, cloud-scheduler]
-updated: 2026-11-03
+updated: 2026-12-28
 ---
 
 # ESPN Setup: New Year Activation & Historical Import
 
 ## Activating ESPN Polling for a New Tournament Year
 
-Follow these steps in order each year after the bracket is announced.
+## What happens by itself each year
+
+| What | When |
+|------|------|
+| Site and poll job move to the next tournament | November 1 (Eastern) |
+| Entries open | Selection Sunday, 7PM ET |
+| Entries lock | First-round Thursday, noon ET |
+| "Full Bracket" link moves to the new NCAA page | With entries opening |
+| Setup page fills in the game dates | 2027 on |
+| Year the poll job uses | With the site |
+
+The dates come from `src/config/season.js`: Selection Sunday is the first Sunday on or after March 11 and the first round starts four days later. If the NCAA breaks that pattern, add the year to `DATE_OVERRIDES` there and deploy the web app and the job image.
+
+**The yearly tasks:** create the bracket on the ESPN setup page after Selection Sunday, and move the game-day timers in Cloud Scheduler to the new dates (Step 6). The timers are managed in Google Cloud only. Optional: update `HOME_SAMPLE` (the home page's sample lineup) after the tournament.
 
 > **Polling architecture (as of 2026-04-20):** Polling runs as a Cloud Run Job (`espn-poll`), not via the web server HTTP endpoint. Cloud Scheduler triggers the job directly via the Cloud Run Jobs API using OAuth. The old `POST /admin/espn-poll` endpoint and `POLL_SECRET` secret have been removed.
+
+The steps below are first-time setup and repair.
 
 ### Step 1 — Verify service account IAM for the Cloud Run Job
 
@@ -18,7 +33,7 @@ The job must run under a service account with Firestore read/write access:
 ```bash
 # Check which SA the job uses
 gcloud run jobs describe espn-poll --region us-central1 \
-  --format="value(spec.template.spec.serviceAccountName)"
+  --format="value(spec.template.spec.template.spec.serviceAccountName)"
 
 # Confirm it has the Firestore role
 gcloud projects get-iam-policy $PROJECT \
@@ -28,58 +43,22 @@ gcloud projects get-iam-policy $PROJECT \
 # Should include: roles/datastore.user (or roles/datastore.owner)
 ```
 
-### Step 2 — Build the team name map
+### Step 2 — Link any team ESPN names differently (only if needed)
 
-Run after Selection Sunday (bracket announced):
-```bash
-node scripts/buildEspnMap.js YYYY
-```
-
-Auto-matches ESPN display names against Firestore `schoolRecords` and writes to `src/config/espnTeamMap.json`. Any unmatched teams appear as `null` — fill them in manually before the first game.
-
-> All `null` entries must be fixed before tip-off. For tournaments with First Four enabled, there should be exactly **68 teams**.
-
-Look up `sID` values in the Firestore `school` collection.
-
-### Step 3 — Update `currentYear` in `src/config/app.js`
-
-Change the year to match the new tournament. This literal (`tournament.currentYear`, exported as `thisYear`) is the web app's year. It is fixed at startup, and the admin year selector only changes the `?year=` in the URL, so rolling over is a code edit plus a deploy (Step 4).
-
-The poll job takes its year from a separate `POLL_YEAR` env var (Step 4c). The two must match: if they differ, the job records games into a year the web app never shows, and both look healthy on their own.
-
-### Step 4 — Deploy
-
-```bash
-git push origin main
-```
-
-Wait for Cloud Run deployment to complete before setting up the scheduler.
+The poll matches a team by `src/config/espnTeamMap.json`, then by the ESPN team id linked on its school. The ESPN setup page links ids for you, so this needs no edit or rebuild. `node scripts/buildEspnMap.js [YYYY]` still regenerates the map.
 
 ### Step 4b — Rebuild and redeploy the job image (when code changes)
 
-If `pollService.js`, `espnService.js`, or `espnTeamMap.json` need updating (a `POLL_YEAR` change is Step 4c and needs no rebuild):
+If anything the job bundles changes, including `espnTeamMap.json` and the repositories (the season changing does not need a rebuild). A job image older than the site's cache-change publishing leaves the site up to an hour behind the scores, so rebuild it before the tournament:
 
 ```bash
-# Build and push using the existing config (targets us-central1 Artifact Registry)
-gcloud builds submit --config cloudbuild.poll.yaml --project=$PROJECT .
-
-# Update the Cloud Run Job to use the new image
-gcloud run jobs update espn-poll \
-  --image us-central1-docker.pkg.dev/$PROJECT/espn-poll/espn-poll-job \
-  --region us-central1
+# Run from an up-to-date main. Builds, pushes and points the job at the new image.
+# A manual build has no commit id of its own, so pass one.
+gcloud builds submit --config cloudbuild.poll.yaml --project=$PROJECT \
+  --substitutions=COMMIT_SHA=$(git rev-parse HEAD) .
 ```
 
 The build uses `Dockerfile.poll`, which runs esbuild to bundle the entire poll job (all `src/` imports + `node_modules`) into a single `dist/poll.mjs`. The final image contains only that file — no `node_modules` directory. See `docs/features/espn-polling.md` → "Cloud Run Job Artifact" for details.
-
-### Step 4c — Point the job at the new year
-
-`POLL_YEAR` is an env var on the Cloud Run Job, read each time the job runs, so changing it needs no image rebuild. Set it in the same window as the Step 4 deploy so the job and the web app never disagree:
-
-```bash
-gcloud run jobs update espn-poll --region us-central1 --update-env-vars POLL_YEAR=YYYY
-```
-
-After the next run, the `ESPN poll job starting` log line shows the year it used; confirm it equals `currentYear`.
 
 ### Step 5 — Test the job manually
 
@@ -99,211 +78,63 @@ For a dry-run preview from the admin UI: log in at `/updates` and click **"Poll 
 
 ### Step 6 — Set up Cloud Scheduler jobs
 
-Two jobs per game day: one afternoon/evening job and one overnight job (midnight–2AM next calendar day). All jobs target specific dates via `day-of-month` and `month` cron fields.
+Two timers cover the tournament: one for March and one for April. Cloud Scheduler gives each billing account [three jobs free](https://cloud.google.com/scheduler/pricing), and charges monthly for every further one, even while paused.
 
-Start times are rounded down to the top of the hour (e.g. 1:30PM → 1:00PM start).
+Each timer lists every game day and the day after it, from noon to 2AM ET (games run past midnight). The dates below are 2027's.
+
+Both fire every 5 minutes. Cloud Run bills a job at least one minute per run, so March is about 121,000 vCPU-seconds at the job's default 1 CPU, half of the monthly [free tier for jobs](https://cloud.google.com/run/pricing) of 240,000 (checked 2026-12-28). Every 3 minutes would be about 202,000.
 
 Scheduler triggers the Cloud Run Job via the Jobs API using OAuth — no shared secret needed.
 
 ```bash
-# Delete old HTTP-endpoint scheduler jobs if they exist
-gcloud scheduler jobs delete espn-poll-day --project=$PROJECT --location=us-central1 --quiet
-gcloud scheduler jobs delete espn-poll-night --project=$PROJECT --location=us-central1 --quiet
-
 # Helper variables
-PROJECT=$PROJECT
+PROJECT=<your-project-id>
 LOCATION=us-central1
-SA_EMAIL=<your-service-account>@$PROJECT.iam.gserviceaccount.com
+SA_EMAIL=espn-poll-timer@$PROJECT.iam.gserviceaccount.com
 JOB_URI=https://us-central1-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/$PROJECT/jobs/espn-poll:run
 
-# ── WEEK 1 — First Four ──────────────────────────────────────────────────────
+# First time only: an account that may start this job and nothing else.
+# A new account can take a minute to be usable by the next command.
+gcloud iam service-accounts create espn-poll-timer --project=$PROJECT
+gcloud run jobs add-iam-policy-binding espn-poll \
+  --project=$PROJECT --region=$LOCATION \
+  --member=serviceAccount:$SA_EMAIL --role=roles/run.invoker
 
-# Tue Mar 17: 8PM–midnight
-gcloud scheduler jobs create http espn-poll-mar17 \
+# Opening Round through Elite Eight
+gcloud scheduler jobs create http espn-poll-march \
   --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 20-23 17 3 *" --time-zone="America/New_York" \
+  --schedule="*/5 0-1,12-23 16-22,25-29 3 *" --time-zone="America/New_York" \
   --uri=$JOB_URI --http-method=POST \
   --oauth-service-account-email=$SA_EMAIL
 
-# Wed Mar 18: midnight–2AM (tail of Tue window)
-gcloud scheduler jobs create http espn-poll-mar18-night \
+# Final Four and championship
+gcloud scheduler jobs create http espn-poll-april \
   --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 18 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Wed Mar 18: 8PM–midnight
-gcloud scheduler jobs create http espn-poll-mar18 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 20-23 18 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Thu Mar 19: midnight–2AM (tail of Wed window)
-gcloud scheduler jobs create http espn-poll-mar19-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 19 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# ── WEEK 1 — Round of 64 ─────────────────────────────────────────────────────
-
-# Thu Mar 19: 1PM–midnight  (requested 1:30PM, starts at 1:00PM)
-gcloud scheduler jobs create http espn-poll-mar19 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 13-23 19 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Fri Mar 20: midnight–2AM
-gcloud scheduler jobs create http espn-poll-mar20-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 20 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Fri Mar 20: 1PM–midnight  (requested 1:30PM, starts at 1:00PM)
-gcloud scheduler jobs create http espn-poll-mar20 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 13-23 20 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Sat Mar 21: midnight–2AM
-gcloud scheduler jobs create http espn-poll-mar21-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 21 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# ── WEEK 1 — Round of 32 ─────────────────────────────────────────────────────
-
-# Sat Mar 21: 1PM–midnight  (requested 1:30PM, starts at 1:00PM)
-gcloud scheduler jobs create http espn-poll-mar21 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 13-23 21 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Sun Mar 22: midnight–2AM
-gcloud scheduler jobs create http espn-poll-mar22-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 22 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Sun Mar 22: 1PM–midnight  (requested 1:30PM, starts at 1:00PM)
-gcloud scheduler jobs create http espn-poll-mar22 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 13-23 22 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Mon Mar 23: midnight–2AM
-gcloud scheduler jobs create http espn-poll-mar23-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 23 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# ── WEEK 2 — Sweet 16 ────────────────────────────────────────────────────────
-
-# Thu Mar 26: 4PM–midnight  (requested 4:30PM, starts at 4:00PM)
-gcloud scheduler jobs create http espn-poll-mar26 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 16-23 26 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Fri Mar 27: midnight–2AM
-gcloud scheduler jobs create http espn-poll-mar27-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 27 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Fri Mar 27: 4PM–midnight  (requested 4:30PM, starts at 4:00PM)
-gcloud scheduler jobs create http espn-poll-mar27 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 16-23 27 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Sat Mar 28: midnight–2AM
-gcloud scheduler jobs create http espn-poll-mar28-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 28 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# ── WEEK 2 — Elite Eight ─────────────────────────────────────────────────────
-
-# Sat Mar 28: 1PM–midnight  (requested 1:30PM, starts at 1:00PM)
-gcloud scheduler jobs create http espn-poll-mar28 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 13-23 28 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Sun Mar 29: midnight–2AM
-gcloud scheduler jobs create http espn-poll-mar29-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 29 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Sun Mar 29: 1PM–midnight  (requested 1:30PM, starts at 1:00PM)
-gcloud scheduler jobs create http espn-poll-mar29 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 13-23 29 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Mon Mar 30: midnight–2AM
-gcloud scheduler jobs create http espn-poll-mar30-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 30 3 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# ── WEEK 3 — Final Four ──────────────────────────────────────────────────────
-
-# Sat Apr 4: 5PM–midnight  (requested 5:30PM, starts at 5:00PM)
-gcloud scheduler jobs create http espn-poll-apr04 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 17-23 4 4 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Sun Apr 5: midnight–2AM
-gcloud scheduler jobs create http espn-poll-apr05-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 5 4 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# ── WEEK 3 — Championship ────────────────────────────────────────────────────
-
-# Mon Apr 6: 7PM–midnight  (requested 7:30PM, starts at 7:00PM)
-gcloud scheduler jobs create http espn-poll-apr06 \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 19-23 6 4 *" --time-zone="America/New_York" \
-  --uri=$JOB_URI --http-method=POST \
-  --oauth-service-account-email=$SA_EMAIL
-
-# Tue Apr 7: midnight–2AM
-gcloud scheduler jobs create http espn-poll-apr07-night \
-  --project=$PROJECT --location=$LOCATION \
-  --schedule="*/15 0-1 7 4 *" --time-zone="America/New_York" \
+  --schedule="*/5 0-1,12-23 3-6 4 *" --time-zone="America/New_York" \
   --uri=$JOB_URI --http-method=POST \
   --oauth-service-account-email=$SA_EMAIL
 ```
+
+Check that a timer can start the job (with no games on, the run changes nothing). The newest run should be a minute or so old, succeeded, and run by `espn-poll-timer@…`; a refused timer leaves an older run at the top:
 
 ```bash
-gcloud scheduler jobs list --project=$PROJECT --location=us-central1
+gcloud scheduler jobs run espn-poll-march --project=$PROJECT --location=$LOCATION
+sleep 60
+gcloud run jobs executions list --job=espn-poll \
+  --project=$PROJECT --region=$LOCATION --limit=1
 ```
 
-> **Next year:** delete all `espn-poll-*` jobs and re-run the create commands above with updated dates. Cron schedules repeat annually on the same calendar day, so existing jobs from a prior year will fire again unless deleted.
+Delete any older `espn-poll-*` timers, so they stop being billed:
+
+```bash
+gcloud scheduler jobs list --project=$PROJECT --location=$LOCATION \
+  --format='value(name.basename())' |
+  grep '^espn-poll' | grep -v -x -e espn-poll-march -e espn-poll-april |
+  xargs -I{} gcloud scheduler jobs delete {} \
+    --project=$PROJECT --location=$LOCATION --quiet
+```
+
+> **Next year:** the timers repeat on the same calendar days, so give each the new dates: `gcloud scheduler jobs update http espn-poll-march --location=us-central1 --schedule="..."`, and the same for April. If the Final Four starts in March, move those days to the March timer.
 
 ### Step 7 — Monitor during the tournament
 
@@ -319,8 +150,8 @@ ESPN poll complete — updated: 2, skipped: 0, unmapped teams: 0
 
 | Symptom | Likely cause | Fix |
 |---------|-------------|-----|
-| `"updated": 0` but games finished | Team not in `espnTeamMap.json` | Check `unmapped` array in logs, add to map, rebuild job image |
-| `unmapped` teams in logs | New team name ESPN hasn't seen | Add displayName → sID to `espnTeamMap.json`, rebuild |
+| `"updated": 0` but games finished | Team not matched | Check the `unmapped` array in logs (next row) |
+| `unmapped` teams in logs | ESPN name not in the map and no ESPN id on the school | Link the team on the ESPN setup page, or add it to `espnTeamMap.json` and rebuild |
 | Job exits 1 / Firestore writes failing | SA missing `roles/datastore.user` | Grant IAM role to job's service account |
 | Scheduler not firing | Job paused or wrong region | `gcloud scheduler jobs resume <job-name> --location=us-central1` |
 | Games updated incorrectly | Wrong sID in map | Fix map, use admin Undo to roll back, rebuild job |

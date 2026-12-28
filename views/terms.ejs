@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <%- include('partials/header') %>
+    <style>
+        .terms-of-service {
+            max-width: 760px;
+            margin: 1.5rem auto 3rem;
+            padding: clamp(1.25rem, 4vw, 2.5rem);
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-sm);
+            line-height: 1.65;
+        }
+        .terms-of-service h2 { margin-top: 1.75rem; }
+        .terms-of-service a { color: var(--blue-link); overflow-wrap: anywhere; }
+    </style>
+</head>
+
+<body>
+    <div class="container px-3">
+        <main class="terms-of-service">
+            <h1 class="t-h1">Terms of Service</h1>
+            <p class="t-small">Last updated: December 24, 2026</p>
+            <p>Bracket 10 is a friendly basketball picks game operated from Virginia. By visiting the site,
+                entering, or managing your picks, you agree to these terms. If you do not agree, please do
+                not use the site. Our <a href="/privacy">Privacy Notice</a> explains how we use your information.</p>
+
+            <h2 class="t-h2">Who can play</h2>
+            <p>If you are under 18, you need a parent or guardian&rsquo;s permission to enter. You are
+                responsible for making sure that taking part is allowed where you live.</p>
+
+            <h2 class="t-h2">Your entry</h2>
+            <ul>
+                <li>Give accurate information and use an email address you can access. Do not enter as
+                    someone else without their permission.</li>
+                <li>Keep your edit link private. Anyone who has it may be able to change your picks.</li>
+                <li>Picks can be changed only while registration is open.</li>
+                <li>Names and team names are public. Do not use ones that are offensive, misleading, or
+                    that share another person&rsquo;s private information.</li>
+            </ul>
+
+            <h2 class="t-h2">Scoring and results</h2>
+            <p>Points are awarded as described in the game rules and the
+                <a href="/scoring">scoring breakdown</a>. Scores come from third-party sports data and may be
+                delayed or wrong. We may correct scores, standings, and errors at any time, including after a
+                tournament ends. The organizer&rsquo;s decision on rules, ties, and disputes is final.</p>
+
+            <h2 class="t-h2">Entry fees and prizes</h2>
+            <p>The site does not process payments or hold money. Any entry fee or prize is arranged between
+                you and your group&rsquo;s organizer, who is responsible for collecting it, paying it out, and
+                following the laws that apply.</p>
+
+            <h2 class="t-h2">Acceptable use</h2>
+            <p>Do not try to access other people&rsquo;s entries or admin areas, disrupt the site, get around
+                security or rate limits, or send automated or bulk requests or signups.</p>
+
+            <h2 class="t-h2">Removing entries and access</h2>
+            <p>We may edit or remove an entry, or block access, if these terms are broken or to protect the
+                site and its players.</p>
+
+            <h2 class="t-h2">No affiliation</h2>
+            <p>Bracket 10 is not affiliated with, sponsored by, or endorsed by the NCAA, ESPN, or any school
+                or conference. Their names and logos belong to their owners.</p>
+
+            <h2 class="t-h2">No warranty and limit of liability</h2>
+            <p>The site is provided &ldquo;as is&rdquo; and &ldquo;as available&rdquo;, without warranties of any
+                kind. It may be unavailable, change, or shut down at any time. To the fullest extent the law
+                allows, the people who run Bracket 10 are not liable for any indirect or consequential loss,
+                or for lost entries, scores, or prizes, arising from your use of the site.</p>
+
+            <h2 class="t-h2">Governing law</h2>
+            <p>Virginia law governs these terms, without regard to its conflict-of-law rules.</p>
+
+            <h2 class="t-h2">Changes and questions</h2>
+            <p>We may update these terms and will change the date above when we do. Using the site after an
+                update means you accept it. Questions? Contact the Bracket 10 organizer who invited you to play.</p>
+            <a href="/">Back to Bracket 10</a>
+        </main>
+    </div>
+    <%- include('partials/rulesModal') %>
+    <%- include('partials/scripts') %>
+</body>
+
+</html>

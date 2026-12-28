@@ -61,18 +61,12 @@ describe('index controller with a gap in TOURNAMENT_ROUNDS', () => {
     const { ladder, compare } = await renderWithMissingRound(1);
     expect(ladder.map((rung) => rung.round)).toEqual([2, 3, 4, 5, 6]);
     expect(compare.shallow).toBe(0);
-    expect(compare.ratio).toBe(0);
     // The deep side (round 5) is untouched by the round-1 gap.
     expect(compare.deep).toBe(TOURNAMENT_ROUNDS[5].points);
   });
 
-  test('recomputes the bar-width max when round 6 is missing', async () => {
+  test('keeps the remaining rungs when round 6 is missing', async () => {
     const { ladder } = await renderWithMissingRound(6);
     expect(ladder.map((rung) => rung.round)).toEqual([1, 2, 3, 4, 5]);
-    // Round 6 (the highest roundPoints) is gone, so round 5 is now the max
-    // and should fill the full bar rather than being scaled against a round
-    // that no longer renders.
-    const finalFour = ladder.find((rung) => rung.round === 5);
-    expect(finalFour.barWidth).toBe(100);
   });
 });

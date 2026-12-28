@@ -403,10 +403,10 @@ describe('TourneyService', () => {
         // Regression: `year = thisYear` default param previously threw
         // ReferenceError because `thisYear` was never imported. A no-arg
         // call must now resolve and use the configured current year
-        // (2027 under NODE_ENV=test).
+        // (2028 under NODE_ENV=test).
         await expect(updatePossiblePoints()).resolves.toBeUndefined();
         expect(mockGameRepository.getActiveAndFutureGames).toHaveBeenCalledWith(
-          2027,
+          2028,
         );
       });
     });
@@ -618,7 +618,7 @@ describe('TourneyService', () => {
         const result = await possibleRanking();
         expect(result).toEqual([]);
         expect(mockGameRepository.getActiveAndFutureGames).toHaveBeenCalledWith(
-          2027,
+          2028,
         );
       });
 

@@ -13,13 +13,14 @@
 import express from 'express';
 import session from 'express-session';
 import { FirestoreStore } from './src/middleware/firestoreSessionStore.js';
-import compression from 'compression';
 import {
   securityHeaders,
   CSP_REPORT_PATH,
   isCspReportOnlyEnabled,
   logCspReport,
 } from './src/middleware/securityHeaders.js';
+import { mountPageDelivery } from './src/middleware/pageDelivery.js';
+import { createFreshData } from './src/middleware/freshData.js';
 import { rateLimit } from './src/middleware/rateLimit.js';
 import { attachCsrfToken } from './src/middleware/csrf.js';
 import gameRoutes from './src/routes/gameRoutes.js';
@@ -28,6 +29,7 @@ import pointsRoutes from './src/routes/pointsRoutes.js';
 import tourneyRoutes from './src/routes/tourneyRoutes.js';
 import indexRoutes from './src/routes/indexRoutes.js';
 import conferenceRoutes from './src/routes/conferenceRoutes.js';
+import { pageExtras } from './src/utils/pageExtras.js';
 import adminRoutes from './src/routes/adminRoutes.js';
 import { errorMiddleware } from './src/middleware/errorMiddleware.js';
 import { retryOperation } from './src/utils/dbUtils.js';
@@ -35,7 +37,7 @@ import Logger from './src/utils/logger.js';
 import { safeJsonForScript } from './src/utils/htmlSafe.js';
 import { verifyDatabaseAccess } from './src/utils/startupChecks.js';
 import { cacheDebugMiddleware } from './src/utils/cacheUtils.js';
-import { APP_CONFIG } from './src/config/app.js';
+import { APP_CONFIG, refreshSeason } from './src/config/app.js';
 
 // Ensure required environment variables are set before starting
 if (!process.env.SESSION_SECRET) {
@@ -80,9 +82,15 @@ app.locals.gaMeasurementId = process.env.GA_MEASUREMENT_ID || '';
 // Shared XSS-safe JSON serializer for embedding server data in <script> blocks (#285).
 // Replaces the hand-rolled `JSON.stringify(x).replace(/</g, '<')` guards in views.
 app.locals.safeJson = safeJsonForScript;
+app.locals.resultsExtras = pageExtras('results');
 
 app.use(securityHeaders);
-app.use(express.static('public'));
+mountPageDelivery(app);
+// A long-running instance has to notice the season changing.
+app.use((req, res, next) => {
+  refreshSeason();
+  next();
+});
 
 app.use(
   session({
@@ -133,21 +141,13 @@ app.use(
 // matching verifyCsrf guard sits on every state-changing admin POST.
 app.use(attachCsrfToken);
 
-app.set('view engine', 'ejs'); // Tell Express to use EJS
-
-// Enable compression for all responses
-app.use(
-  compression({
-    level: 9, // Compression level (0-9, 9 being highest)
-    threshold: 0, // Compress all responses
-  }),
-);
-
 // Global debug headers
 app.use(cacheDebugMiddleware);
 
 // Routes
 app.use('/', indexRoutes);
+// After the pages above, which show no live data, so they never read Firestore.
+app.use(createFreshData());
 app.use('/', gameRoutes);
 app.use('/', viewRoutes);
 app.use('/', pointsRoutes);

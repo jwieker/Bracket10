@@ -45,7 +45,6 @@ vi.mock('../src/services/index.js', () => ({
   getEntriesForUser: vi.fn(),
   getTournamentData: vi.fn(),
   getBudgetStatus: vi.fn(),
-  triggerProductionDeploy: vi.fn(),
   getCloudConsoleLinks: vi.fn(),
   updateTeamRecords: vi.fn(),
   undoTeamRecords: vi.fn(),
@@ -74,7 +73,7 @@ import {
 } from '../src/services/index.js';
 
 const CSRF_TOKEN = 'test-csrf-token';
-const YEAR = '2027'; // Must match thisYear in test mode
+const YEAR = '2028'; // Must match thisYear in test mode
 const ENTRY_ID = '42';
 const SESSION_KEY = `${YEAR}:${ENTRY_ID}`;
 

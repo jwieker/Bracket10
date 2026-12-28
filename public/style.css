@@ -236,6 +236,29 @@ html:not([data-theme='dark']) #theme-light:hover {
   color: var(--primary-color);
 }
 
+/* Below the navbar's collapse breakpoint the toggle is just the sun and moon.
+   The buttons keep their aria-labels. */
+@media (max-width: 991.98px) {
+  /* Sit beside the menu button instead of floating mid-bar. */
+  .mode-switcher {
+    margin-left: auto;
+    margin-right: var(--spacing-sm);
+  }
+
+  .mode-label {
+    display: none;
+  }
+
+  .mode-btn {
+    padding: 7px;
+  }
+
+  .mode-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 /* -- Modal Overrides -- */
 .modal-header.bracket-header {
   background-color: var(--primary-color);

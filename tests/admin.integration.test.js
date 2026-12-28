@@ -86,7 +86,6 @@ vi.mock('../src/services/index.js', () => ({
   getEntriesForUser: vi.fn(),
   getTournamentData: vi.fn(),
   getBudgetStatus: vi.fn(),
-  triggerProductionDeploy: vi.fn(),
   getCloudConsoleLinks: vi.fn(),
   updateTeamRecords: vi.fn(),
   undoTeamRecords: vi.fn(),
@@ -120,7 +119,6 @@ import {
   markEmailsSent,
   normalizeFirstFourPicks,
   calculateMaxPossiblePoints,
-  triggerProductionDeploy,
 } from '../src/services/index.js';
 import { ValidationError } from '../src/utils/errors.js';
 
@@ -578,31 +576,6 @@ describe('POST /deleteTeam', () => {
     expect(res.status).toBe(302);
     expect(res.location).toBe('/updates');
     expect(teamRepository.deleteSchool).toHaveBeenCalledExactlyOnceWith(7);
-  });
-});
-
-describe('POST /admin/cloud/deploy', () => {
-  test('no admin session → 401', async () => {
-    const res = await post('/admin/cloud/deploy');
-    expect(res.status).toBe(401);
-    expect(triggerProductionDeploy).not.toHaveBeenCalled();
-  });
-
-  test('admin without CSRF token → 403', async () => {
-    const res = await post('/admin/cloud/deploy', { asAdmin: true });
-    expect(res.status).toBe(403);
-    expect(triggerProductionDeploy).not.toHaveBeenCalled();
-  });
-
-  test('admin with valid CSRF → triggers the deploy once', async () => {
-    triggerProductionDeploy.mockResolvedValue({ ok: true, buildId: 'b1' });
-    const res = await post('/admin/cloud/deploy', {
-      asAdmin: true,
-      csrf: CSRF_TOKEN,
-    });
-    expect(res.status).toBe(200);
-    expect(JSON.parse(res.text)).toMatchObject({ ok: true });
-    expect(triggerProductionDeploy).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -5,11 +5,10 @@
  *   node scripts/buildEspnMap.js [year]
  *
  * Arguments:
- *   year  - Tournament year to pull school records from (default: 2026)
+ *   year  - Tournament year to pull school records from (default: the site's season)
  *
  * Dates fetched:
- *   Fetches both Round 1 days (March 19 & 20) to capture all 64 teams.
- *   Add more entries to TOURNAMENT_DATES if you need additional rounds.
+ *   Fetches the play-in and Round 1 days of that year to capture the whole field.
  *
  * Output:
  *   src/config/espnTeamMap.json  — ESPN displayName → internal sID
@@ -19,6 +18,7 @@
  */
 
 import { db } from '../src/config/firestore.js';
+import { seasonCalendar, seasonYear } from '../src/config/season.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -30,10 +30,13 @@ const ESPN_URL =
 
 // ── Args ──────────────────────────────────────────────────────────────────────
 
-const yearArg = Number(process.argv[2] ?? 2026);
+const yearArg = Number(process.argv[2] ?? seasonYear());
 
-// Both Round 1 days — together they cover all 64 first-round teams
-const TOURNAMENT_DATES = ['20260317', '20260318', '20260319', '20260320'];
+// The play-in and Round 1 days — together they cover the whole field
+const { playInDates, r1Dates } = seasonCalendar(yearArg);
+const TOURNAMENT_DATES = [...playInDates, ...r1Dates].map((d) =>
+  d.replaceAll('-', ''),
+);
 
 // ── Fetch ESPN names ──────────────────────────────────────────────────────────
 

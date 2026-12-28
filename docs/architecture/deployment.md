@@ -1,11 +1,11 @@
 ---
 tags: [architecture, deployment, gcp]
-updated: 2026-09-06
+updated: 2026-12-28
 ---
 
 # Deployment
 
-The application runs on **Google Cloud Run**, deployed automatically when a commit is pushed to `main` via Cloud Build.
+The application runs on **Google Cloud Run**, built and deployed by Cloud Build. Deploys are started by hand: **Run** the deploy trigger in the Cloud Build console after merging to `main`.
 
 - **GCP Project ID:** resolved dynamically via `google-auth-library` credentials (from the metadata server on Cloud Run) or fallback to `GOOGLE_CLOUD_PROJECT` / `GCP_PROJECT_ID` environment variables.
 - **Cloud Run service name:** your choice — examples below use `<SERVICE_NAME>` as the placeholder, region `us-central1`.
@@ -25,14 +25,14 @@ The application runs on **Google Cloud Run**, deployed automatically when a comm
 | `GA_MEASUREMENT_ID` | (Optional) GA4 measurement ID (e.g. `G-XXXXXXXXXX`). Enables gtag on user-facing pages. Omit to disable GA (default for forks). |
 | `DEFAULT_GROUP` | (Optional) Default group name in pickers and registration lookups. Defaults to `"Default"`. |
 | `EMAIL_GROUP` | (Optional) Group surfaced by the email-drafting helper. Empty to disable. |
+| `CONFIRMATION_EMAILS`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `CONFIRMATION_EMAIL_DAILY_LIMIT` | (Optional) Automatic confirmation email, off unless set — see [email workflow](../features/email-workflow.md). |
+| `ENTRY_DAILY_LIMIT_PER_IP` / `ENTRY_DAILY_LIMIT` | (Optional) Daily sign-up caps per visitor (default 40) and site-wide (default 1000). |
 | `EXCLUDED_GROUPS` | (Optional) Comma-separated group names filtered out of standard listings (legacy / sandbox). Defaults to `"Bad"`. |
 | `PRIORITY_GROUPS` | (Optional) Comma-separated group names pinned to the top of group pickers. Defaults to empty. |
 | `PAYMENT_COLLECTOR_GROUP` | (Optional) When an entry joins this exact group, the confirmation page renders a payment-collector contact block. Leave empty to never render it. |
 | `PAYMENT_COLLECTOR_NAME` / `PAYMENT_COLLECTOR_EMAIL` / `PAYMENT_COLLECTOR_PHONE` | (Optional) Contact fields shown in the payment-collector block. Each field is independent — empty values hide that row. |
 | `DEBUG_ERRORS` | (Optional) Set to `1` or `true` to expose `operation`, `service`, and `message` in error responses. Default is generic-only in all environments. Full detail always logged. |
 | `GCP_BILLING_ACCOUNT_ID` | (Optional) Billing account ID for `/admin/cloud` budget card. Unset → shows a configuration hint. |
-| `GCP_CLOUD_BUILD_TRIGGER_ID` | (Optional) Cloud Build trigger UUID for the "Deploy to Production" button. Use the resource UUID from the trigger URL — not `_TRIGGER_ID` from `cloudbuild.yaml`. |
-| `GCP_DEPLOY_BRANCH` | (Optional) Branch the deploy trigger runs against. Defaults to `main`. |
 | `GCP_BILLING_EXPORT_TABLE` | (Optional) Full path of the BigQuery billing export table (e.g. `project.dataset.gcp_billing_export_v1_XXXX`) used to fetch live month-to-date spent cost. |
 
 ## Admin Cloud Dashboard (`/admin/cloud`)
@@ -41,7 +41,7 @@ View `views/adminCloud.ejs`, controller actions in `src/controllers/adminControl
 
 - **GCP budget** — calls Cloud Billing Budgets API (`billingbudgets.googleapis.com/v1/billingAccounts/{id}/budgets`) to list configured caps and alert thresholds. It integrates with BigQuery standard billing export to show **live month-to-date spend** plus a per-day bar chart for the current invoice month, all cached 1 hour in-process. The MTD total (`getMonthToDateSpend`) and daily breakdown (`getDailySpend`) are issued as two parallel BigQuery queries inside `getBudgetStatus`; the daily query groups by `DATE(usage_start_time)` and fills missing days with zero so the chart shows a continuous axis.
 - **Quick links** — static `console.cloud.google.com` deep links built from `GOOGLE_CLOUD_PROJECT`. Free, no API calls.
-- **Launch to Production** — `POST /admin/cloud/deploy` calls `cloudbuild.googleapis.com/v1/projects/{project}/triggers/{id}:run`. Guarded by `requireSiteAdmin` and a JS `confirm()`.
+- **Deploy** — a link to the Cloud Build triggers page. The web app cannot start builds.
 
 Auth uses Application Default Credentials via `google-auth-library`. On Cloud Run this is the attached service account; locally use `gcloud auth application-default login`. All GCP REST calls go through `gcpRequest()` in `cloudService.js`, which wraps `client.request()` so token refresh is handled by the SDK.
 
@@ -55,8 +55,7 @@ Substitute `$PROJECT` (your GCP project ID) and `$SERVICE` (your Cloud Run servi
 
 **1. Find your IDs.** In the GCP console:
 - Billing account ID: Billing → Account management → copy the ID after `billingAccounts/` (format `XXXXXX-XXXXXX-XXXXXX`).
-- Cloud Build trigger ID: Cloud Build → Triggers → click the trigger that deploys this app → copy the UUID from the URL. Use the actual resource UUID, NOT the internal `_TRIGGER_ID` substitution defined inside `cloudbuild.yaml`.
-- Cloud Run runtime service account: Cloud Run → `$SERVICE` → Security tab → copy the "Service account" email.
+- Cloud Run runtime service account: Cloud Run → `$SERVICE` → Security tab → copy the "Service account" email. It must be an account made for the website, **not** the default compute account or the one builds run as. It needs `roles/datastore.user`, and no role that can deploy, start builds or act as another account. To move to a new account, run step 2 and the dataset grant in step 4, wait a few minutes, then switch with `gcloud run services update $SERVICE --region us-central1 --service-account "$SA"`.
 
 **2. Grant IAM roles to the Cloud Run service account.**
 
@@ -66,15 +65,20 @@ SERVICE=<your-cloud-run-service-name>
 SA=<paste the runtime service account email>
 BILLING_ACCT=<paste the billing account ID>
 
+# Read and write the database
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:$SA" \
+  --role="roles/datastore.user"
+
+# Let the build account deploy a service that runs as this account
+gcloud iam service-accounts add-iam-policy-binding "$SA" \
+  --member="serviceAccount:<build account email>" \
+  --role="roles/iam.serviceAccountUser"
+
 # Read budgets
 gcloud billing accounts add-iam-policy-binding "$BILLING_ACCT" \
   --member="serviceAccount:$SA" \
   --role="roles/billing.viewer"
-
-# Trigger deploys
-gcloud projects add-iam-policy-binding "$PROJECT" \
-  --member="serviceAccount:$SA" \
-  --role="roles/cloudbuild.builds.editor"
 
 # Read BigQuery billing export data and run query jobs
 gcloud projects add-iam-policy-binding "$PROJECT" \
@@ -87,7 +91,6 @@ gcloud projects add-iam-policy-binding "$PROJECT" \
 ```bash
 gcloud services enable \
   billingbudgets.googleapis.com \
-  cloudbuild.googleapis.com \
   bigquery.googleapis.com \
   --project="$PROJECT"
 ```
@@ -110,10 +113,10 @@ gcloud services enable \
 gcloud run services update $SERVICE \
   --region us-central1 \
   --update-env-vars \
-GCP_BILLING_ACCOUNT_ID=$BILLING_ACCT,GCP_CLOUD_BUILD_TRIGGER_ID=<your-trigger-uuid>,GCP_DEPLOY_BRANCH=main,GCP_BILLING_EXPORT_TABLE=$PROJECT.billing_export.gcp_billing_export_v1_XXXXXX_XXXXXX_XXXXXX
+GCP_BILLING_ACCOUNT_ID=$BILLING_ACCT,GCP_BILLING_EXPORT_TABLE=$PROJECT.billing_export.gcp_billing_export_v1_XXXXXX_XXXXXX_XXXXXX
 ```
 
-**6. Verify.** Sign in to `/admin/cloud`. The budget card should list your configured budgets (cap + alert thresholds) and the live, month-to-date spent cost with a visual progress bar. The "Deploy to Production" button should kick off a Cloud Build run and surface the build ID + log URL.
+**6. Verify.** Sign in to `/admin/cloud`. The budget card should list your configured budgets (cap + alert thresholds) and the live, month-to-date spent cost with a visual progress bar.
 
 ### BigQuery Live MTD Spend Query & Fallback Logic
 

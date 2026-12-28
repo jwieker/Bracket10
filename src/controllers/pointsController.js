@@ -16,7 +16,10 @@ import {
 } from '../utils/controllerUtils.js';
 import { clearAllCache } from '../utils/cacheUtils.js';
 import Logger from '../utils/logger.js';
-import { sessionRepository } from '../repositories/index.js';
+import {
+  sessionRepository,
+  cacheVersionRepository,
+} from '../repositories/index.js';
 import { ensureCsrfToken } from '../middleware/csrf.js';
 import { sanitizeLogField } from '../middleware/securityHeaders.js';
 
@@ -266,9 +269,17 @@ const getPossibleRanking = controllerWrapper(async (req, res) => {
   res.render('possibleRanking', { rankingResults });
 }, 'getPossibleRanking');
 
-const clearCacheHandler = controllerWrapper((req, res) => {
+const clearCacheHandler = controllerWrapper(async (req, res) => {
   clearAllCache();
-  res.status(200).json('👍👍Cache cleared successfully👍👍');
+  // The other instances too.
+  const told = await cacheVersionRepository.publish('all');
+  res
+    .status(200)
+    .json(
+      told
+        ? '👍👍Cache cleared successfully👍👍'
+        : 'Cache cleared here, but other instances could not be told and may show old data for up to a day. Try again.',
+    );
 }, 'clearCacheHandler');
 
 const clearGoogleSessionsHandler = controllerWrapper(async (req, res) => {

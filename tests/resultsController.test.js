@@ -27,6 +27,9 @@ vi.mock('../src/services/index.js', () => ({
   getUnsentEmailEntries: vi.fn(),
   markEmailsSent: vi.fn(),
 }));
+vi.mock('../src/services/groupLinkService.js', () => ({
+  getGroupCode: vi.fn(async () => 'abcd2345'),
+}));
 vi.mock('../src/config/app.js', () => ({
   thisYear: 2024,
   isRegistrationOpen: vi.fn(() => true),
@@ -686,10 +689,7 @@ describe('gameView', () => {
       res,
     );
 
-    expect(res.set).toHaveBeenCalledWith(
-      'Cache-Control',
-      'private, max-age=300',
-    );
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'private, no-cache');
   });
 
   test('the built view data is passed through to the template', async () => {

@@ -6,6 +6,7 @@ import {
   TeamRepository,
   ConferenceRepository,
   SessionRepository,
+  dropCachedData,
   _isExcludedOnlyGroupForTests,
   _applySwapsToPicksForTests,
 } from '../src/repositories/hierarchicalRepository.js';
@@ -13,6 +14,8 @@ import { APP_CONFIG } from '../src/config/app.js';
 import { ValidationError } from '../src/utils/errors.js';
 import { FieldValue } from '@google-cloud/firestore';
 import Logger from '../src/utils/logger.js';
+import { cacheVersionRepository } from '../src/repositories/cacheVersionRepository.js';
+import { clearAllCache } from '../src/utils/cacheUtils.js';
 
 // ── Mock harness ──────────────────────────────────────────────────────────
 // One shared docRef / collectionRef pair links circularly so any chained
@@ -163,6 +166,14 @@ vi.mock('../src/utils/cacheUtils.js', () => ({
   cacheSet,
   cacheDel,
   invalidateCache,
+  cacheMark: () => 0,
+  clearAllCache: vi.fn(),
+}));
+
+// Publishing a change writes a document of its own; keep it out of the path
+// assertions below.
+vi.mock('../src/repositories/cacheVersionRepository.js', () => ({
+  cacheVersionRepository: { publish: vi.fn() },
 }));
 
 // Helper — build a fake doc snapshot for query results.
@@ -1266,6 +1277,81 @@ describe('EntryRepository', () => {
 describe('ViewRepository', () => {
   const repo = new ViewRepository();
 
+  test('listGroupCodes writes a missing code to the document it read', async () => {
+    // The document ID (`Friends`) differs from the name, as in the seed data.
+    const ref = { get: async () => ({ data: () => ({}) }) };
+    queryGetMock.mockResolvedValue({
+      docs: [{ id: 'Friends', ref, data: () => ({ name: 'Friends Pool' }) }],
+    });
+
+    expect(await repo.listGroupCodes(() => 'abcd2345')).toEqual([
+      { name: 'Friends Pool', code: 'abcd2345' },
+    ]);
+    expect(updateMock).toHaveBeenCalledWith({ code: 'abcd2345' });
+    expect(docMock).not.toHaveBeenCalled();
+  });
+
+  test('listGroupCodes never replaces an existing code', async () => {
+    queryGetMock.mockResolvedValue({
+      docs: [makeDoc('Alex', { name: 'Alex', code: 'kept2345' })],
+    });
+
+    expect(await repo.listGroupCodes(() => 'abcd2345')).toEqual([
+      { name: 'Alex', code: 'kept2345' },
+    ]);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  test('ensureGroupCode finds the group by name, not document ID', async () => {
+    const ref = { get: async () => ({ data: () => ({}) }) };
+    queryGetMock.mockResolvedValue({
+      empty: false,
+      docs: [{ id: 'Friends', ref, data: () => ({ name: 'Friends Pool' }) }],
+    });
+
+    const code = await repo.ensureGroupCode('Friends Pool', () => 'abcd2345');
+
+    expect(code).toBe('abcd2345');
+    expect(whereMock).toHaveBeenCalledWith('name', '==', 'Friends Pool');
+    expect(updateMock).toHaveBeenCalledWith({ code: 'abcd2345' });
+  });
+
+  test('listGroupCodes keeps a code another request stored first', async () => {
+    const ref = { get: async () => ({ data: () => ({ code: 'kept2345' }) }) };
+    queryGetMock.mockResolvedValue({
+      docs: [{ id: 'Alex', ref, data: () => ({ name: 'Alex' }) }],
+    });
+
+    expect(await repo.listGroupCodes(() => 'abcd2345')).toEqual([
+      { name: 'Alex', code: 'kept2345' },
+    ]);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  test('ensureGroupCode answers from the cache without a query', async () => {
+    cacheGet.mockReturnValue('kept2345');
+
+    expect(await repo.ensureGroupCode('Alex', () => 'abcd2345')).toBe(
+      'kept2345',
+    );
+    expect(queryGetMock).not.toHaveBeenCalled();
+  });
+
+  test('ensureGroupCode returns null for an unknown group', async () => {
+    queryGetMock.mockResolvedValue({ empty: true, docs: [] });
+
+    expect(await repo.ensureGroupCode('Gone', () => 'abcd2345')).toBeNull();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  test('findGroupNameByCode does not cache a miss', async () => {
+    queryGetMock.mockResolvedValue({ empty: true, docs: [] });
+
+    expect(await repo.findGroupNameByCode('abcd2345')).toBeNull();
+    expect(whereMock).toHaveBeenCalledWith('code', '==', 'abcd2345');
+    expect(cacheSet).not.toHaveBeenCalled();
+  });
+
   test('findGroupByName cache hit short-circuits the DB (no get() calls)', async () => {
     cacheGet.mockReturnValue('CachedGroup');
 
@@ -1339,7 +1425,7 @@ describe('ViewRepository', () => {
     },
   );
 
-  test('getGroupTeams maps to slim shape, excludes soft-deleted entries, and caches for 5 minutes', async () => {
+  test('getGroupTeams maps to slim shape, excludes soft-deleted entries, and caches for an hour', async () => {
     queryGetMock.mockResolvedValue({
       docs: [
         makeDoc('1', {
@@ -1376,7 +1462,7 @@ describe('ViewRepository', () => {
         possPoints: 100,
       },
     ]);
-    expect(cacheSet).toHaveBeenCalledWith('groupTeams_G_2024', res, 300);
+    expect(cacheSet).toHaveBeenCalledWith('groupTeams_G_2024', res, 3600, 0);
   });
 
   test('getMaxGroupId queries groups orderBy id desc limit 1', async () => {
@@ -2368,7 +2454,7 @@ describe('GameRepository', () => {
     expect(cacheSet).toHaveBeenCalledWith('allTeamNames_2024', teams, 300);
   });
 
-  test('getAllTournamentDetails reads games+records+regions in parallel, builds maps, caches 300s', async () => {
+  test('getAllTournamentDetails reads games+records+regions in parallel, builds maps, caches for an hour', async () => {
     queryGetMock
       .mockResolvedValueOnce({
         // games
@@ -2428,7 +2514,8 @@ describe('GameRepository', () => {
     expect(cacheSet).toHaveBeenCalledWith(
       'tournamentDetails_2024',
       details,
-      300,
+      3600,
+      0,
     );
   });
 
@@ -4633,5 +4720,72 @@ describe('applySwapsToPicks', () => {
     );
     expect(hasChanged).toBe(true);
     expect(newPicks).toEqual([1, 100, 3]);
+  });
+});
+
+// A write that stops publishing leaves other instances stale for up to an hour.
+describe('publishing changes to other instances', () => {
+  const entries = new EntryRepository();
+  const games = new GameRepository();
+  const tourney = new TourneyRepository();
+
+  test.each([
+    [
+      'an entry write',
+      () =>
+        entries.updateMultipleEntryPoints(
+          [{ entryID: 1, points: 1, possPoints: 2 }],
+          2027,
+        ),
+    ],
+    [
+      'a new entry',
+      () =>
+        entries.createEntry(1, 'a@b.c', 'T', [1], ['G'], 'P', 'now', 2027, 0),
+    ],
+    ['a game write', () => games.deleteGamesByYear(2027)],
+    ['a school record write', () => games.deleteSchoolRecordsByYear(2027)],
+    ['new regions', () => tourney.insertRegionsForYear(2027, [1])],
+    ['deleted regions', () => tourney.deleteRegionsByYear(2027)],
+  ])('%s publishes its year', async (_name, write) => {
+    queryGetMock.mockResolvedValue({ docs: [] });
+    // Earlier tests leave this rejecting.
+    batchCommitMock.mockResolvedValue({});
+
+    await write();
+
+    expect(cacheVersionRepository.publish).toHaveBeenCalledWith(2027);
+  });
+
+  test('a published year drops that year from the cache', () => {
+    dropCachedData('year_2027');
+
+    expect(cacheDel.mock.calls.map(([key]) => key).sort()).toEqual([
+      'activeFutureGames_2027',
+      'activeGames_2027',
+      'allEntries_2027',
+      'allRegions_2027',
+      'allTeamNames_2027',
+      'deletedEntries_2027',
+      'entriesByNameRaw_2027',
+      'tournamentDetails_2027',
+    ]);
+    expect([
+      ...new Set(invalidateCache.mock.calls.map(([prefix]) => prefix)),
+    ]).toEqual([
+      'groupTeams_',
+      'entriesForGroup_',
+      'gameViewData_2027_',
+      'fullGridData_2027_',
+      'entriesByEmail_',
+      'yearsForGroup_',
+    ]);
+    expect(clearAllCache).not.toHaveBeenCalled();
+  });
+
+  test("a published 'all' clears everything", () => {
+    dropCachedData('all');
+
+    expect(clearAllCache).toHaveBeenCalledTimes(1);
   });
 });

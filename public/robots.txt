@@ -3,6 +3,9 @@
 # Allow all web crawlers to access only the homepage
 User-agent: *
 Allow: /$
+# Group links, so messaging apps can preview them (the pages send noindex)
+Allow: /g/
+Allow: /logo.png
 Disallow: /
 
 # Specify a crawl delay to prevent server overload (in seconds)

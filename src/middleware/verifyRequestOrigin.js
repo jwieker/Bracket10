@@ -22,5 +22,5 @@ export function verifyRequestOrigin(req, res, next) {
   } catch {
     // Missing, opaque, or malformed origins fail closed.
   }
-  return res.status(403).send('Open the entry lookup page and try again.');
+  return res.status(403).send('Reload the page and submit the form again.');
 }

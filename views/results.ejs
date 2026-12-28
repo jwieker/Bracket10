@@ -21,10 +21,35 @@
        const isMine = (id) => __mineSet.has(String(id)); %>
 
     <div class="col-12 col-xxl-10 mx-auto mt-2" style="max-width: 1300px;">
+        <% if (locals.picksOpenLabel) { %>
+            <div class="alert alert-info">New picks open <%= picksOpenLabel %>. Come back to the join link then to sign up.</div>
+        <% } %>
         <div class="card-table-container">
             <div class="card-table-header">
-                <h3 class="card-table-title">Results for group: <%= name %>
-                </h3>
+                <div class="d-flex align-items-center gap-3">
+                    <h3 class="card-table-title">Results for group: <%= name %>
+                    </h3>
+                    <% if (locals.shareCode) { %>
+                        <button type="button" id="shareBtn" class="btn btn-outline-secondary share-btn"
+                            data-path="/g/<%= shareCode %>" data-title="<%= name %> pool standings"
+                            aria-label="Share" title="Share">
+                            <svg class="share-btn-icon" width="12" height="12" viewBox="-1 -1 26 26" fill="none"
+                                stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 3v12" />
+                                <path d="M8 7l4-4 4 4" />
+                                <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+                            </svg>
+                            <svg class="share-btn-done" display="none" width="12" height="12" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="3" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <path d="M4 12l5 5L20 6" />
+                            </svg>
+                        </button>
+                        <span id="shareStatus" class="visually-hidden" role="status"></span>
+                        <script nonce="<%= cspNonce %>" src="/js/shareLink.js"></script>
+                    <% } %>
+                </div>
 
                 <div class="d-flex flex-wrap gap-3 align-items-center mt-3 mt-md-0">
                     <form action="/getFullGrid" method="post" class="m-0">
@@ -115,137 +140,9 @@
                                         <span class="tbl-rank-badge"><%= group.rank %></span>
                                         <div class="tbl-entry-names">
                                             <button type="button" class="btn btn-link p-0 tbl-person-btn"
-                                                data-bs-toggle="modal" data-bs-target="#picksModal<%= group.id %>">
+                                                data-bs-toggle="modal" data-bs-target="#picksModal" data-entry-id="<%= group.id %>">
                                                 <% if (group.rank===1 && isTourneyOver) { %>🏆 <% } %><%= group.person %>
                                             </button><span class="tbl-sep"> · </span><span class="tbl-team-name"><%= group.teamName %></span><% if (isMine(group.id)) { %><span class="you-tag" title="This entry is yours">You</span><% } %>
-                                        </div>
-                                    </div>
-                                    <div class="modal fade" id="picksModal<%= group.id %>" tabindex="-1"
-                                        aria-labelledby="picksModalLabel<%= group.id %>" aria-hidden="true">
-                                        <div class="modal-dialog modal-xl">
-                                            <div class="modal-content border border-dark border-2">
-                                                <div class="modal-header bracket-header text-white">
-                                                    <div class="flex-grow-1">
-                                                        <h5 class="modal-title h4 mb-0"
-                                                            id="picksModalLabel<%= group.id %>">
-                                                            <%= group.person %> - <%= group.teamName %>
-                                                        </h5>
-                                                        <div class="d-flex gap-3 mt-1 text-white" style="font-size: 1rem;">
-                                                            <span>Teams Remaining: <%= group.teamsRemaining || 0 %></span>
-                                                        </div>
-                                                    </div>
-                                                    <div class="d-flex gap-2 me-2">
-                                                        <button type="button" class="btn btn-outline-light btn-sm modal-nav-prev" aria-label="Previous entry">&#8592;</button>
-                                                        <button type="button" class="btn btn-outline-light btn-sm modal-nav-next" aria-label="Next entry">&#8594;</button>
-                                                    </div>
-                                                    <button type="button" class="btn-close" data-bs-dismiss="modal"
-                                                        aria-label="Close"></button>
-                                                </div>
-                                                <!-- New row for side-by-side layout on large screens -->
-
-                                                <div class="row">
-                                                    <!-- Bracket Column -->
-                                                    <div class="col-12 col-lg-5">
-                                                        <div class="row m-1">
-                                                            <div class="biggertext col-9">
-                                                                <strong>
-                                                                    Points: <%= group.totalPoints || 0 %>
-                                                                </strong>
-                                                            </div>
-                                                            <div class="biggertext col-9">
-                                                                <strong>
-
-                                                                    Max Possible Points:
-                                                                    <%= group.possPoints || 0 %>
-                                                                </strong>
-                                                            </div>
-                                                        </div>
-
-
-                                                        <div class="picks-card-list mx-lg-2 mt-2">
-                                                            <% group.pickNames.forEach(pick=> {
-                                                                const isElim = pick.gameStatus && pick.gameStatus.length > 0 && pick.gameStatus[pick.gameStatus.length - 1] === 'L';
-                                                                const accentColor = pick.primaryColor ? '#' + pick.primaryColor : '#adb5bd';
-                                                            %>
-                                                            <div class="pick-card-row d-flex align-items-center gap-2 py-2 px-2"
-                                                                 data-accent="<%= accentColor %>"
-                                                                 data-elim="<%= isElim ? '1' : '0' %>">
-                                                                <!-- Logo -->
-                                                                <div class="pick-logo-box flex-shrink-0" data-border-color="<%= accentColor %>">
-                                                                    <% if (pick.logoUrl) { %>
-                                                                        <img src="<%= pick.logoUrl %>" alt="<%= pick.nameNick %>" style="width:100%;height:100%;object-fit:contain;" loading="lazy">
-                                                                    <% } else { %>
-                                                                        <span class="pick-logo-fallback"><%= (pick.nameNick || '?').substring(0,2).toUpperCase() %></span>
-                                                                    <% } %>
-                                                                </div>
-                                                                <!-- Seed + Name + Region -->
-                                                                <div class="flex-grow-1" style="min-width:0;">
-                                                                    <div class="d-flex align-items-center gap-1 flex-wrap">
-                                                                        <span class="badge-ds" style="font-size:0.6rem;font-weight:600;"><%= pick.seed %></span>
-                                                                        <span class="fw-semibold text-truncate" style="font-size:0.85rem;"><%= pick.nameNick || pick.name %></span>
-                                                                    </div>
-                                                                    <div class="text-muted" style="font-size:0.7rem;"><%= pick.regionName %></div>
-                                                                </div>
-                                                                <!-- W/L chips -->
-                                                                <div class="pick-wl-chips">
-                                                                    <% if (pick.gameStatus && pick.gameStatus.length > 0) {
-                                                                        pick.gameStatus.forEach(result => { %>
-                                                                        <span class="wl-chip <%= result === 'W' ? 'win' : 'loss' %>"><%= result %></span>
-                                                                    <% }); } %>
-                                                                </div>
-                                                                <!-- Points -->
-                                                                <div class="text-end flex-shrink-0" style="min-width:34px;">
-                                                                    <div class="pick-pts fw-bold" data-accent="<%= accentColor %>" data-elim="<%= isElim ? '1' : '0' %>" style="font-size:0.95rem;line-height:1;"><%= pick.pickPoints || 0 %></div>
-                                                                    <div class="text-muted" style="font-size:0.65rem;">pts</div>
-                                                                </div>
-                                                            </div>
-                                                            <% }); %>
-                                                        </div>
-
-                                                        <% const entryConfStats={}; group.pickNames.forEach(pick=> {
-                                                            const confName = pick.conferenceName;
-                                                            if (confName) {
-                                                            if (!entryConfStats[confName]) entryConfStats[confName] = 0;
-                                                            entryConfStats[confName]++;
-                                                            }
-                                                            });
-                                                            const sortedConfStats =
-                                                            Object.entries(entryConfStats).sort((a,b) => b[1] - a[1]);
-                                                            %>
-                                                            <% if (sortedConfStats.length> 0) { %>
-                                                                <div class="d-flex flex-wrap gap-1 mt-2 mb-1 mx-lg-2 px-2">
-                                                                    <% sortedConfStats.forEach(([confName, count])=> { %>
-                                                                        <span class="badge bg-primary" style="font-size:0.75em;"><%= count %> <%= confName %></span>
-                                                                    <% }); %>
-                                                                </div>
-                                                            <% } %>
-                                                    </div>
-                                                    <div class="col-12 col-lg-7">
-                                                        <div class="row m-lg-2" id="bracketRow">
-                                                            <div class="col-12">
-                                                                <%- include('partials/bracket.ejs') %>
-
-                                                                    <div class="legend row justify-content-center">
-                                                                        <div class="legend-item col-2 picked">
-                                                                            <span>Upcoming</span>
-                                                                        </div>
-                                                                        <div
-                                                                            class="legend-item col-2 picked-win text-center">
-                                                                            <span>Win</span>
-                                                                        </div>
-                                                                        <div class="legend-item col-2 picked-loss">
-                                                                            <span>Loss</span>
-                                                                        </div>
-                                                                    </div>
-                                                            </div>
-                                                        </div>
-
-                                                    </div>
-                                                    <!-- Picks Table Column -->
-
-                                                </div>
-
-                                            </div>
                                         </div>
                                     </div>
             </td>
@@ -300,7 +197,7 @@
                         <!-- Rank -->
                         <div class="mob-rank-col"
                              data-bs-toggle="modal"
-                             data-bs-target="#picksModal<%= group.id %>"
+                             data-bs-target="#picksModal" data-entry-id="<%= group.id %>"
                              style="cursor:pointer; -webkit-tap-highlight-color:transparent;">
                             <div class="mob-rank-badge <%= rankClass %>"><%= rankLabel %></div>
                         </div>
@@ -308,7 +205,7 @@
                         <!-- Content: Name & Stats -->
                         <div class="mob-content-col"
                              data-bs-toggle="modal"
-                             data-bs-target="#picksModal<%= group.id %>"
+                             data-bs-target="#picksModal" data-entry-id="<%= group.id %>"
                              style="cursor:pointer; -webkit-tap-highlight-color:transparent;">
                             <div class="mob-name-block">
                                 <span class="mob-person-name" style="pointer-events: none;">
@@ -420,8 +317,13 @@
     </script>
 
     <div>
+        <%- include('partials/picksModal') %>
         <%- include('partials/rulesModal') %> <%- include('partials/scripts') %>
     </div>
+
+    <%# Files that only some installations have; see src/utils/pageExtras.js. %>
+    <% const __extras = locals.resultsExtras || { styles: [], scripts: [] }; %>
+    <% __extras.styles.forEach(function (href) { %><link rel="stylesheet" href="<%= href %>"><% }); %>
 
     <script nonce="<%= cspNonce %>" type="application/json" id="gameDataJson"><%- safeJson(gameData || {}) %></script>
     <script nonce="<%= cspNonce %>" type="application/json" id="regionDataJson"><%- safeJson(regions || []) %></script>
@@ -1050,70 +952,108 @@
                 //console.log("appended");
             });
 
-            modals.forEach(modal => {
-                const picksTable = modal.querySelector('#picksTable');
-                if (!picksTable) return;
-
-                const rows = picksTable.querySelectorAll('tbody tr');
-
-                rows.forEach(row => {
-                    const statusCell = row.querySelector('td:nth-child(2)');
-                    if (!statusCell) return;
-
-                    const statusText = statusCell.textContent.trim();
-
-                    if (statusText.endsWith('L')) {
-                        //nothing
-                    } else {
-                        row.style.fontWeight = 'bold';
-                    }
-                });
-            });
             const groupData = JSON.parse(document.getElementById('groupDataJson').textContent);
 
-            groupData.forEach(currentGroup => {
-                const groupId = currentGroup.id;
-                //createTeamOverlays(groupId, currentGroup.pickNames);
+            // --- Add Event Listeners AFTER parsing groupData ---
+            const picksModal = document.getElementById('picksModal');
+            const picksContent = picksModal.querySelector('.modal-content');
+            let shownEntryId = null;
+
+            function disposeTooltips() {
+                picksContent.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => {
+                    const instance = bootstrap.Tooltip.getInstance(el);
+                    if (instance) instance.dispose();
+                });
+            }
+
+            function buildPickCard(pick) {
+                const card = document.getElementById('pickCardTemplate').content.firstElementChild.cloneNode(true);
+                const set = (field, value) => { card.querySelector(`[data-field="${field}"]`).textContent = value; };
+                const gameStatus = pick.gameStatus || [];
+                const isElim = gameStatus[gameStatus.length - 1] === 'L';
+                const accent = pick.primaryColor ? '#' + pick.primaryColor : '#adb5bd';
+
+                card.dataset.accent = accent;
+                card.dataset.elim = isElim ? '1' : '0';
+                card.querySelector('.pick-logo-box').dataset.borderColor = accent;
+
+                const img = card.querySelector('img');
+                const fallback = card.querySelector('.pick-logo-fallback');
+                if (pick.logoUrl) {
+                    img.src = pick.logoUrl;
+                    img.alt = pick.nameNick || '';
+                    fallback.remove();
+                } else {
+                    fallback.textContent = (pick.nameNick || '?').substring(0, 2).toUpperCase();
+                    img.remove();
+                }
+
+                set('seed', pick.seed);
+                set('name', pick.nameNick || pick.name || '');
+                set('region', pick.regionName || '');
+
+                const chips = card.querySelector('.pick-wl-chips');
+                gameStatus.forEach(result => {
+                    const chip = document.createElement('span');
+                    chip.className = 'wl-chip ' + (result === 'W' ? 'win' : 'loss');
+                    chip.textContent = result;
+                    chips.append(chip);
+                });
+
+                const points = card.querySelector('.pick-pts');
+                points.dataset.accent = accent;
+                points.dataset.elim = isElim ? '1' : '0';
+                points.textContent = pick.pickPoints || 0;
+                return card;
+            }
+
+            // A fresh copy each time: createTeamFills rewrites the bracket in place.
+            function fillPicksModal(entryId) {
+                const entry = groupData.find(g => g.id == entryId);
+                if (!entry) return;
+                disposeTooltips();
+                const fresh = document.getElementById('picksModalTemplate').content.firstElementChild.cloneNode(true);
+                const set = (field, value) => { fresh.querySelector(`[data-field="${field}"]`).textContent = value; };
+
+                fresh.querySelector('#picksModalLabel').textContent = `${entry.person} - ${entry.teamName}`;
+                set('teamsRemaining', entry.teamsRemaining || 0);
+                set('totalPoints', entry.totalPoints || 0);
+                set('possPoints', entry.possPoints || 0);
+
+                const list = fresh.querySelector('.picks-card-list');
+                const conferences = {};
+                (entry.pickNames || []).forEach(pick => {
+                    list.append(buildPickCard(pick));
+                    if (pick.conferenceName) {
+                        conferences[pick.conferenceName] = (conferences[pick.conferenceName] || 0) + 1;
+                    }
+                });
+
+                const badges = fresh.querySelector('[data-field="conferences"]');
+                Object.entries(conferences).sort((a, b) => b[1] - a[1]).forEach(([name, count]) => {
+                    const badge = document.createElement('span');
+                    badge.className = 'badge bg-primary';
+                    badge.style.fontSize = '0.75em';
+                    badge.textContent = `${count} ${name}`;
+                    badges.append(badge);
+                });
+
+                picksContent.replaceChildren(...fresh.childNodes);
+                applyPickCardColors(picksModal);
+                shownEntryId = String(entryId);
+                picksModal.dataset.shownEntry = shownEntryId;
+            }
+
+            picksModal.addEventListener('show.bs.modal', event => {
+                const trigger = event.relatedTarget && event.relatedTarget.closest('[data-entry-id]');
+                if (trigger) fillPicksModal(trigger.dataset.entryId);
             });
 
-            // --- Add Event Listeners AFTER parsing groupData ---
-            modals.forEach(modal => {
-                // Style rows in picks table within modals (can still do this on DOMContentLoaded)
-                const picksTable = modal.querySelector('#picksTable');
-                if (picksTable) { // Check if the table exists in this modal
-                    const rows = picksTable.querySelectorAll('tbody tr');
-                    rows.forEach(row => {
-                        const statusCell = row.querySelector('td:nth-child(2)'); // Second column for Status
-                        if (statusCell) {
-                            const statusText = statusCell.textContent.trim().slice(-1).toUpperCase();
-                            //console.log(`Status Text: ${statusText}`); // Debugging log
-                            if (statusText === 'L') { // Check for 'L'
-                                row.classList.add('text-muted'); // Add Bootstrap classes
-                                //row.classList.add('text-decoration-line-through', 'text-muted'); // Add Bootstrap classes
-                                row.style.fontWeight = 'normal'; // Ensure not bold
-                            } else if (statusText === 'W') { // Check for 'W'
-                                row.style.fontWeight = 'bold'; // Make winners bold
-                                row.classList.remove('text-decoration-line-through', 'text-muted');
-                            } else {
-                                // Pending or other statuses
-                                row.style.fontWeight = 'normal';
-                                row.classList.remove('text-decoration-line-through', 'text-muted');
-                            }
-                        }
-                    });
-                }
+            {
+                const modal = picksModal;
 
                 // --- Add event listener to draw overlays when modal is SHOWN ---
                 modal.addEventListener('shown.bs.modal', event => {
-                    // console.log(`Modal shown: ${modal.id}`);
-                    // Extract group ID from the modal's ID (e.g., "picksModal123" -> "123")
-                    const groupId = modal.id.replace('picksModal', '');
-                    if (!groupId) {
-                        console.error(`Could not extract group ID from modal ID: ${modal.id}`);
-                        return;
-                    }
-
-
                     adjustR3MatchupMargins(modal);
                     adjustTeamNameFontSize(modal);
 
@@ -1124,12 +1064,12 @@
                     // Find the corresponding group data using the extracted ID
                     // Use == for comparison in case groupId is a string and currentGroup.id is a number
 
-                    const currentGroup = groupData.find(g => g.id == groupId);
+                    const currentGroup = groupData.find(g => g.id == shownEntryId);
 
 
                     if (currentGroup && currentGroup.pickNames) {
                         // console.log(`Found group data for ID: ${groupId}. Drawing overlays.`);
-                        createTeamFills(modal, groupId, currentGroup.pickNames);
+                        createTeamFills(modal, shownEntryId, currentGroup.pickNames);
 
                         // --- New Tooltip Grouping Logic ---
                         const tooltipElements = Array.from(modal.querySelectorAll('[data-bs-toggle="tooltip"]'));
@@ -1143,6 +1083,8 @@
                             // Initialize the tooltip instance for this element
                             new bootstrap.Tooltip(el, {
                                 trigger: 'manual', // We will control show/hide
+                                // Without this, moving to another entry mid-fade throws.
+                                animation: false,
                                 container: 'body', // Append tooltip to the body
                                 boundary: 'window'  // Keep tooltip within window bounds
                             });
@@ -1233,7 +1175,7 @@
                         });
                         // --- End of New Tooltip control from Picks Table click ---
                     } else {
-                        console.error(`Could not find group data or pickNames for group ID: ${groupId}`);
+                        console.error(`Could not find group data or pickNames for group ID: ${shownEntryId}`);
                     }
                 });
 
@@ -1257,67 +1199,43 @@
                         document.body.style.removeProperty('padding-right');
                     }
                 });
-            });
+            }
 
-            // Left/right arrow key navigation between entry modals
-            // Build in sorted display order by reading from the already-sorted table rows
-            const entryModalIds = groupTable
-                ? Array.from(groupTable.tBodies[0].rows).map(row => {
-                    const btn = row.querySelector('[data-bs-target^="#picksModal"]');
-                    return btn ? btn.getAttribute('data-bs-target').slice(1) : null;
-                }).filter(Boolean)
-                : groupData.map(g => 'picksModal' + g.id);
+            // Left/right arrow key navigation between entries, in the sorted
+            // order of the table.
+            const entryIds = groupTable
+                ? Array.from(groupTable.tBodies[0].rows).map(row => row.dataset.groupId).filter(Boolean)
+                : groupData.map(g => String(g.id));
             let navigating = false;
 
             function navigateModal(direction) {
-                if (navigating) return;
+                if (navigating || !picksModal.classList.contains('show')) return;
 
-                const currentModal = document.querySelector('.modal.show');
-                if (!currentModal) return;
-
-                const currentIndex = entryModalIds.indexOf(currentModal.id);
+                const currentIndex = entryIds.indexOf(shownEntryId);
                 if (currentIndex === -1) return;
 
-                const nextIndex = direction === 'next'
-                    ? (currentIndex + 1) % entryModalIds.length
-                    : (currentIndex - 1 + entryModalIds.length) % entryModalIds.length;
-
-                const nextModalEl = document.getElementById(entryModalIds[nextIndex]);
-                if (!nextModalEl) return;
+                const step = direction === 'next' ? 1 : -1;
+                const nextId = entryIds[(currentIndex + step + entryIds.length) % entryIds.length];
 
                 navigating = true;
 
-                const currentContent = currentModal.querySelector('.modal-content');
-                const nextContent = nextModalEl.querySelector('.modal-content');
-
                 // Fade out just the content box — backdrop stays perfectly still
-                currentContent.style.transition = 'opacity 0.12s ease';
-                currentContent.style.opacity = '0';
+                picksContent.style.transition = 'opacity 0.12s ease';
+                picksContent.style.opacity = '0';
 
                 setTimeout(() => {
-                    // Swap the .modal-content elements between the two modal wrappers
-                    const placeholder = document.createComment('nav-swap');
-                    nextContent.before(placeholder);
-                    currentModal.querySelector('.modal-dialog').replaceChild(nextContent, currentContent);
-                    placeholder.replaceWith(currentContent);
-
-                    // Swap IDs so all existing event listeners keep working
-                    const prevId = currentModal.id;
-                    currentModal.id = nextModalEl.id;
-                    nextModalEl.id = prevId;
-
+                    if (!picksModal.classList.contains('show')) {
+                        picksContent.style.opacity = '';
+                        navigating = false;
+                        return;
+                    }
+                    fillPicksModal(nextId);
                     // Fire the shown.bs.modal logic (fills bracket, sets up tooltips, etc.)
-                    currentModal.dispatchEvent(new Event('shown.bs.modal'));
+                    picksModal.dispatchEvent(new Event('shown.bs.modal'));
 
-                    // Fade in the new content
-                    nextContent.style.transition = '';
-                    nextContent.style.opacity = '0';
                     requestAnimationFrame(() => {
-                        requestAnimationFrame(() => {
-                            nextContent.style.transition = 'opacity 0.12s ease';
-                            nextContent.style.opacity = '1';
-                            setTimeout(() => { navigating = false; }, 120);
-                        });
+                        picksContent.style.opacity = '1';
+                        setTimeout(() => { navigating = false; }, 120);
                     });
                 }, 120);
             }
@@ -1419,6 +1337,9 @@
         });
 
     </script>
+    <% __extras.scripts.forEach(function (src) { %>
+    <script nonce="<%= cspNonce %>" src="<%= src %>" defer></script>
+    <% }); %>
     <script nonce="<%= cspNonce %>" src="https://cdn.jsdelivr.net/npm/confetti-js@0.0.18/dist/index.min.js"
         integrity="sha384-6hNzO4CSFdKToFM9OMNvmMuRuaR0eVeAFQVjuP1P+TbmMYmU7aG2i30kNjWxprKq" crossorigin="anonymous"></script>
 

@@ -1,6 +1,6 @@
 ---
 tags: [architecture, utilities, errors, logging]
-updated: 2026-09-18
+updated: 2026-12-24
 ---
 
 # Utilities & Error Handling
@@ -13,7 +13,7 @@ These utilities in `src/utils/` are central to the architecture and **must** be 
 - **`successResponse(res, data, message)`**: Standard JSON success response shape.
 - **`errorResponse(res, statusCode, message)`**: Standard JSON error response shape.
 - **`validateRequest(req, fields[])`**: Throws a `ValidationError` if required body fields are missing.
-- **`parseYear(raw)`**: Validates a year integer (1980 ≤ year ≤ currentYear+1). Throws `ValidationError` on invalid input. Use for any required `year` parameter from `req.body`/`req.query`.
+- **`parseYear(raw)`**: Validates a year integer (1980 ≤ year ≤ next calendar year, or the site year if later). Throws `ValidationError` on invalid input. Use for any required `year` parameter from `req.body`/`req.query`.
 - **`parseYearOrDefault(raw, defaultYear)`**: Same as `parseYear` but returns `defaultYear` when `raw` is missing/empty. Replaces the legacy `Number(req.query.year) || thisYear` pattern, which silently accepted NaN, negatives, and Infinity.
   - **Repository backstop:** `yearCol` in `hierarchicalRepository.js` also throws `ValidationError` on a `NaN` year (#477). `String(NaN)` is the valid path segment `"NaN"`, so an unparsed year used to build a real, permanently-empty `tournaments/NaN/{sub}` ref — reads returned `[]` and callers reported "nothing here" instead of failing. The backstop makes an empty result mean empty, not misaddressed. It is a safety net, not a substitute: parse at the controller so the error names the right field.
 - **`parsePositiveInt(raw, fieldName, { defaultValue, max })`**: Validates a positive integer with optional default and upper bound. Use for any numeric input where zero/negative is invalid (counts, IDs, etc.). Example: `parsePositiveInt(req.body.firstFourCount, 'firstFourCount', { defaultValue: 4, max: 8 })`.

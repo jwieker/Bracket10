@@ -19,6 +19,8 @@ PRIVATE_ONLY=(
   "docs/private"
   "scripts/private"
   "ai_private"        # AI prompts, LLM data extracts, model configs.
+  "public/private"    # Page features that stay in this repo (src/utils/pageExtras.js).
+  "tests/private"     # Their tests.
 
   # Other top-level private artifacts that don't fit the umbrella dirs.
   "docs/plans"        # Internal planning docs.

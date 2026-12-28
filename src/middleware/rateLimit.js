@@ -144,6 +144,38 @@ export async function reserveVerificationAttempt({
   return count > max;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const dailyCap = (name, fallback) => {
+  // Number, not parseInt: "1,000" must fall back rather than mean 1.
+  const configured = Number(process.env[name]);
+  return Number.isInteger(configured) && configured > 0 ? configured : fallback;
+};
+
+/**
+ * Spends one of the day's site-wide sign-ups. Call it only for an entry about to
+ * be saved, so rejected forms can't use the budget up. True when none are left.
+ * Fails OPEN on store errors, like firestoreRateLimit.
+ */
+export async function siteSignUpsExhausted() {
+  if (process.env.RATE_LIMIT_FIRESTORE_DISABLED === '1') return false;
+  const max = dailyCap('ENTRY_DAILY_LIMIT', 1000);
+  try {
+    const { count } = await rateLimitRepository.incrementWindow({
+      key: 'entryDay:all',
+      windowMs: DAY_MS,
+      max,
+    });
+    if (count <= max) return false;
+    Logger.warn('Daily site-wide sign-up cap reached; refusing entries', {
+      max,
+    });
+    return true;
+  } catch (error) {
+    Logger.error('siteSignUpsExhausted: store error, failing open', error);
+    return false;
+  }
+}
+
 /**
  * Fixed-window rate limiter backed by Firestore so the limit is GLOBAL across
  * all Cloud Run instances. Use for low-volume, security-sensitive routes (auth,

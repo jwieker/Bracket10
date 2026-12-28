@@ -31,6 +31,7 @@ import {
 import { clearAllCache } from '../src/utils/cacheUtils.js';
 import { APP_CONFIG } from '../src/config/app.js';
 import { db } from '../src/config/firestore.js';
+import { seedEmulatorReferenceData } from './helpers/seedEmulator.js';
 
 // E2E V4 — prod-safe live end-to-end test.
 //
@@ -389,6 +390,7 @@ describe(`E2E V4 — prod-safe full flow in sentinel year ${YEAR} (emulator defa
     setGameServiceRepositories(teamRepo, gameRepo);
     setViewServiceRepositories(viewRepo, gameRepo, entryRepo);
 
+    await seedEmulatorReferenceData();
     logStep('Guarded pre-clean start', { year: YEAR });
     await guardedPreClean();
     logStep('Guarded pre-clean complete', { year: YEAR });

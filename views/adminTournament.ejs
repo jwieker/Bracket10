@@ -294,7 +294,7 @@
                                     data-winner-id="<%= group.winner || '' %>">
                                     <div
                                         class="card-header bg-light d-flex justify-content-between align-items-center py-2">
-                                        <span class="fw-bold round-display" data-round="<%= group.round %>"><%= group.round === 0 ? 'First Four' : `Round ${group.round}` %></span>
+                                        <span class="fw-bold round-display" data-round="<%= group.round %>"><%= group.round === 0 ? (Number(year) >= 2027 ? 'Opening Round' : 'First Four') : `Round ${group.round}` %></span>
                                         <span class="badge bg-secondary">
                                             <%= group.regionName %>
                                         </span>
